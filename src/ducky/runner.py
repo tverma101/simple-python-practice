@@ -125,7 +125,7 @@ def _snapshot_test_tree(tests_dir: Path) -> dict[str, str]:
     if not tests_dir.is_dir():
         return {}
     snapshot: dict[str, str] = {}
-    tracked_suffixes = {".py", ".json", ".toml", ".ini", ".cfg", ".yaml", ".yml"}
+    tracked_suffixes = {".py", ".java", ".json", ".toml", ".ini", ".cfg", ".yaml", ".yml"}
     for path in sorted(tests_dir.rglob("*")):
         if not path.is_file() or any(part in _IGNORED_TEST_TREE_DIRS for part in path.parts):
             continue
@@ -570,7 +570,7 @@ def _read_test_files(tests_dir: Path) -> str:
     if not tests_dir.is_dir():
         return ""
     parts = []
-    for test_file in sorted(tests_dir.glob("*.py")):
+    for test_file in sorted([*tests_dir.glob("*.py"), *tests_dir.glob("*.java")]):
         try:
             content = test_file.read_text(encoding="utf-8")
             parts.append(f"# {test_file.name}\n{content}")
@@ -926,6 +926,263 @@ def _sandbox_violation_report(
     )
 
 
+def _run_java_grading(
+    *,
+    work_dir: Path,
+    tests_dir: Path,
+    manifest: DuckyManifest,
+    policy: SandboxPolicy,
+    check_source: str | None,
+    code_text: str,
+    tutor_engine: TutorEngine,
+    attempt_number: int,
+    scratch_dir: Path,
+    bootstrap_dir: Path,
+) -> TestRunReport:
+    """Grade a Java lesson: compile starter+tests+harness, run, parse XML.
+
+    Mirrors the Python path's report shape and safety properties (sandbox
+    env, rlimit bootstrap, output caps, tamper snapshot, no-report-no-pass
+    gate) while skipping the parts that are Python by construction: the AST
+    layer-1 check (replaced by the Java denylist), the diagnostic probe, and
+    pytest-specific failure parsing. The JUnit XML parser is shared.
+    """
+    from .java_driver import (
+        check_java_code,
+        defined_method_names,
+        find_jdk,
+        harness_source,
+        java_policy_for,
+        parse_expected_actual,
+        parse_missing_method,
+    )
+
+    code_redacted = redact_text(code_text, strip_comments=True)
+    if check_source is not None:
+        try:
+            check_java_code(check_source)
+        except SandboxViolation as violation:
+            return _sandbox_violation_report(manifest, violation, code_redacted)
+
+    jdk = find_jdk()
+    if jdk is None:
+        return _setup_failure_report(
+            manifest,
+            name="java toolchain",
+            message=(
+                "Java is not installed on this machine, so this lesson cannot "
+                "be graded. Install a JDK (javac and java) and try again."
+            ),
+        )
+    javac, java = jdk
+    java_policy = java_policy_for(policy)
+    env = build_sandbox_env(work_dir, scratch_dir=scratch_dir)
+    bootstrap = write_bootstrap(bootstrap_dir, java_policy)
+    junit_xml_path = scratch_dir / "java-results.xml"
+    junit_xml_path.unlink(missing_ok=True)
+    classes_dir = scratch_dir / "classes"
+    classes_dir.mkdir(parents=True, exist_ok=True)
+    harness_dir = scratch_dir / "harness"
+    harness_dir.mkdir(parents=True, exist_ok=True)
+
+    test_files = sorted(tests_dir.rglob("*.java")) if tests_dir.is_dir() else []
+    (harness_dir / "DuckyHarness.java").write_text(
+        harness_source([p.stem for p in test_files]), encoding="utf-8"
+    )
+    scratch_resolved = scratch_dir.resolve()
+
+    def _under_scratch(p: Path) -> bool:
+        try:
+            p.resolve().relative_to(scratch_resolved)
+            return True
+        except ValueError:
+            return False
+
+    starter_files = [
+        p
+        for p in sorted(work_dir.rglob("*.java"))
+        if tests_dir.resolve() not in p.resolve().parents and not _under_scratch(p)
+    ]
+    sources = [*starter_files, *test_files, harness_dir / "DuckyHarness.java"]
+    argfile = scratch_dir / "sources.txt"
+    argfile.write_text("".join(f'"{p}"\n' for p in sources), encoding="utf-8")
+
+    snapshot_before = _snapshot_test_tree(tests_dir)
+    start = time.perf_counter()
+    failures: list[TestFailure] = []
+    stdout = ""
+    stderr = ""
+    returncode = 1
+    summary: PytestSummary | None = None
+    quality_gate_failed = False
+
+    compile_stdout = ""
+    compile_stderr = ""
+    compile_rc = 0
+    try:
+        compile_stdout, compile_stderr, compile_rc = _run_command(
+            [sys.executable, str(bootstrap), str(javac), "-d", str(classes_dir), f"@{argfile}"],
+            cwd=work_dir,
+            env=env,
+            timeout=java_policy.wall_seconds,
+            max_output_bytes=java_policy.max_output_bytes,
+        )
+    except subprocess.TimeoutExpired as exc:
+        compile_stdout = _text(exc.stdout)
+        compile_stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: compilation exceeded {java_policy.wall_seconds}s"
+        compile_rc = 124
+    except OSError as exc:
+        compile_stderr = f"Could not start javac: {exc}"
+        compile_rc = 127
+
+    if compile_rc != 0:
+        combined = compile_stderr or compile_stdout
+        diagnosis = classify_failure(error=combined, raw_output=combined)
+        missing = parse_missing_method(combined) if diagnosis == "function_not_found" else None
+        error_text = redact_text(combined.strip()[:3000])
+        if missing:
+            import difflib
+
+            defined = defined_method_names(code_text)
+            close = difflib.get_close_matches(missing, defined, n=1, cutoff=0.6)
+            if close and close[0] != missing:
+                error_text = f"Function name mismatch:\n  → Rename `{close[0]}()` → `{missing}()`\n{error_text}"
+            else:
+                error_text = f"The tests call a method named `{missing}()`, which your code does not define.\n{error_text}"
+        failures.append(
+            TestFailure(
+                name="compile",
+                diagnosis=diagnosis,
+                error=error_text,
+                raw_error=combined,
+            )
+        )
+        stdout, stderr, returncode = compile_stdout, compile_stderr, compile_rc
+    else:
+        try:
+            stdout, stderr, returncode = _run_command(
+                [sys.executable, str(bootstrap), str(java), "-Xmx128m", "-cp", str(classes_dir), "DuckyHarness", str(junit_xml_path)],
+                cwd=work_dir,
+                env=env,
+                timeout=java_policy.wall_seconds,
+                max_output_bytes=java_policy.max_output_bytes,
+            )
+        except subprocess.TimeoutExpired as exc:
+            stdout = _text(exc.stdout)
+            stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: test run exceeded {java_policy.wall_seconds}s"
+            returncode = 124
+        except OSError as exc:
+            stdout = ""
+            stderr = f"Could not start java: {exc}"
+            returncode = 127
+        stdout = compile_stdout + stdout
+        stderr = compile_stderr + stderr
+
+        summary = _parse_pytest_junit(junit_xml_path)
+        # The harness exits 0 even when tests fail (it reports through the
+        # XML, not the exit code, same as pytest's exit code is only a hint),
+        # so failures come from the report whenever it exists.
+        if summary is not None and summary.failures:
+            for case in summary.failures:
+                exp, act = parse_expected_actual(case.error)
+                diagnosis = classify_failure(
+                    expected=exp,
+                    actual=act,
+                    stdout=stdout,
+                    error=case.error,
+                    raw_output=stdout + stderr,
+                )
+                failures.append(
+                    TestFailure(
+                        name=case.name,
+                        diagnosis=diagnosis,
+                        expected=exp,
+                        actual=act,
+                        stdout=redact_text(stdout),
+                        error=redact_text(case.error),
+                        raw_stdout=stdout,
+                        raw_error=case.error,
+                    )
+                )
+        elif returncode != 0 and summary is None:
+            diagnosis = classify_failure(error=stderr, raw_output=stdout + stderr)
+            failures.append(
+                TestFailure(
+                    name="test run",
+                    diagnosis=diagnosis,
+                    error=redact_text(stderr or stdout),
+                    raw_error=stderr or stdout,
+                )
+            )
+
+        # Same gate as the pytest path: a clean exit with no report (student
+        # code called System.exit) or an empty selection is never a pass.
+        if summary is None:
+            if returncode == 0:
+                failures.append(_no_tests_failure("Java exited successfully without producing a test report."))
+                quality_gate_failed = True
+        elif summary.tests_total <= 0 or (summary.tests_passed + summary.tests_failed) <= 0:
+            failures.append(_no_tests_failure("Java did not execute any tests; an empty run is not passing."))
+            quality_gate_failed = True
+
+    duration = time.perf_counter() - start
+    if snapshot_before != _snapshot_test_tree(tests_dir):
+        failures.append(
+            TestFailure(
+                name="test suite",
+                diagnosis="test_tampering",
+                error="Student code changed files under tests/ while the grader was running.",
+                raw_error="Student code changed files under tests/ while the grader was running.",
+            )
+        )
+        quality_gate_failed = True
+
+    if failures:
+        _attach_llm_hints(
+            failures,
+            manifest=manifest,
+            code_redacted=code_redacted,
+            stdout=stdout,
+            stderr=stderr,
+            tutor_engine=tutor_engine,
+            instructions=manifest.instructions,
+            test_cases=_read_test_files(tests_dir),
+            student_code=code_text,
+            attempt_number=attempt_number,
+        )
+
+    if summary is not None and compile_rc == 0:
+        total = summary.tests_total
+        failed = summary.tests_failed
+        passed_count = summary.tests_passed
+    else:
+        total = 0
+        failed = len(failures)
+        passed_count = 0
+    if quality_gate_failed:
+        failed = max(failed, 1)
+        passed_count = max(total - failed - (summary.tests_skipped if summary else 0), 0)
+
+    passed = compile_rc == 0 and returncode == 0 and not quality_gate_failed and failed == 0 and total > 0
+    return TestRunReport(
+        lesson_id=manifest.lesson_id,
+        title=manifest.title,
+        passed=passed,
+        returncode=returncode,
+        duration_seconds=duration,
+        tests_total=total,
+        tests_passed=passed_count,
+        tests_failed=failed,
+        stdout=redact_text(stdout),
+        stderr=redact_text(stderr),
+        failures=failures,
+        code_redacted=code_redacted,
+        raw_stdout=stdout,
+        raw_stderr=stderr,
+        raw_code=code_text,
+    )
+
+
 def run_pack(
     pack_path: str | Path,
     *,
@@ -1013,6 +1270,24 @@ def run_pack(
                 )
         code_text = entry_path.read_text(encoding="utf-8") if entry_path.exists() else ""
         code_redacted = redact_text(code_text, strip_comments=True)
+
+        # ── Java packs take the Java grading path ───────────────────────
+        # The Python AST check, diagnostic probe and pytest command building
+        # below are Python by construction; a Java submission would only be
+        # passed through them by accident (its SyntaxError is swallowed).
+        if manifest.language == "java":
+            return _run_java_grading(
+                work_dir=work_dir,
+                tests_dir=work_dir / "tests",
+                manifest=manifest,
+                policy=policy,
+                check_source=student_source if (enforce_ast and student_source) else None,
+                code_text=code_text,
+                tutor_engine=tutor_engine,
+                attempt_number=attempt_number,
+                scratch_dir=tmp_path,
+                bootstrap_dir=tmp_path,
+            )
 
         # ── Sandbox layer 1: static AST allowlist ──────────────────────
         # Runs before we spend a subprocess on it. A rejection here is a
@@ -1275,9 +1550,9 @@ def _virtual_manifest_for_dir(work_dir: Path) -> DuckyManifest:
     produces the same report shape as every other failure.
     """
     try:
-        return DuckyManifest(lesson_id=work_dir.name, title=work_dir.name)
+        return DuckyManifest(lesson_id=work_dir.name, title=work_dir.name, entry_file="solution.py")
     except Exception:
-        return DuckyManifest(lesson_id=work_dir.name, title="Lesson")
+        return DuckyManifest(lesson_id=work_dir.name, title="Lesson", entry_file="solution.py")
 
 
 def run_from_dir(
@@ -1349,6 +1624,13 @@ def run_from_dir(
         p for p in work_dir.glob("*.py")
         if p.parent == work_dir and not p.name.startswith(".")
     )
+    if not entry_files:
+        # No Python entry: fall back to a Java entry class file (teacher test
+        # classes end in Test.java and are never the entry point).
+        entry_files = sorted(
+            p for p in work_dir.glob("*.java")
+            if p.parent == work_dir and not p.name.startswith(".") and not p.name.endswith("Test.java")
+        )
     entry_file = entry_files[0].name if entry_files else ""
     entry_path = work_dir / entry_file if entry_file else None
 
@@ -1379,13 +1661,35 @@ def run_from_dir(
             tests_total=0,
             tests_passed=0,
             tests_failed=1,
-            stderr=f"No Python entry file found in {work_dir}",
+            stderr=f"No entry file found in {work_dir}",
             failures=[TestFailure(name="entry_file", diagnosis="runtime_error",
-                                  error=f"No .py entry file in {work_dir}")],
+                                  error=f"No .py or .java entry file in {work_dir}")],
         )
 
     code_text = entry_path.read_text(encoding="utf-8") if entry_path else ""
     code_redacted = redact_text(code_text, strip_comments=True)
+
+    # ── Java lessons in a plain directory take the Java path ───────────
+    if entry_path is not None and entry_path.suffix == ".java":
+        with tempfile.TemporaryDirectory(prefix="ducky_java_") as scratch:
+            return _run_java_grading(
+                work_dir=work_dir,
+                tests_dir=tests_dir,
+                manifest=DuckyManifest(
+                    lesson_id=_slugify_dirname(work_dir.name),
+                    title=work_dir.name,
+                    entry_file=entry_file,
+                    language="java",
+                    test_command="",
+                ),
+                policy=policy,
+                check_source=code_text if enforce_ast else None,
+                code_text=code_text,
+                tutor_engine=tutor_engine,
+                attempt_number=attempt_number,
+                scratch_dir=Path(scratch),
+                bootstrap_dir=Path(scratch),
+            )
 
     # ── Sandbox layer 1: static AST allowlist ──────────────────────
     if enforce_ast:

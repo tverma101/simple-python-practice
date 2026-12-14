@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from .pack import manifest_relative_path
+from .pack import SUPPORTED_LANGUAGES, manifest_relative_path
 
 
 class ValidationError:
@@ -118,6 +118,12 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
         lesson_id = str(manifest_data.get("lesson_id", ""))
         if lesson_id and not re.fullmatch(r"[A-Za-z0-9_.-]+", lesson_id):
             result.add_error("lesson_id must contain only letters, numbers, '.', '_' or '-'.", "lesson_id")
+        language = str(manifest_data.get("language", "python") or "python").strip().lower()
+        if language not in SUPPORTED_LANGUAGES:
+            result.add_error(
+                f"Unsupported language '{language}'; expected one of: {', '.join(SUPPORTED_LANGUAGES)}",
+                "language",
+            )
 
         # Check for path traversal in any ZIP member
         seen_names: set[str] = set()
@@ -136,9 +142,14 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
         if not starter_files:
             result.add_error("Missing starter/ directory or it is empty")
         else:
-            py_files = [n for n in starter_files if n.endswith(".py")]
-            if not py_files:
-                result.add_error("starter/ contains no .py files")
+            if language == "java":
+                java_files = [n for n in starter_files if n.endswith(".java")]
+                if not java_files:
+                    result.add_error("starter/ contains no .java files")
+            else:
+                py_files = [n for n in starter_files if n.endswith(".py")]
+                if not py_files:
+                    result.add_error("starter/ contains no .py files")
 
             # Check entry_file exists in starter
             entry = manifest_data.get("entry_file", "")
@@ -146,24 +157,51 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
                 entry_path = f"starter/{entry}"
                 if entry_path not in names:
                     result.add_error(f"Entry file '{entry}' not found in starter/")
+                elif language == "java":
+                    # The Java driver runs the class named by the entry file
+                    # stem (default package, v1 convention); a mismatch is a
+                    # compile error for every student, so catch it here.
+                    stem = Path(str(entry)).stem
+                    try:
+                        entry_source = zf.read(entry_path).decode("utf-8")
+                    except Exception:
+                        entry_source = ""
+                    if stem and not re.search(rf"\bclass\s+{re.escape(stem)}\b", entry_source):
+                        result.add_error(
+                            f"Entry file '{entry}' does not define class {stem}",
+                            "entry_file",
+                        )
 
         # Check tests/ directory
-        test_files = [n for n in names if n.startswith("tests/") and n.endswith(".py")]
-        if not test_files:
-            result.add_error("Missing tests/ directory or it has no .py files")
+        if language == "java":
+            test_files = [n for n in names if n.startswith("tests/") and n.endswith(".java")]
+            if not test_files:
+                result.add_error("Missing tests/ directory or it has no .java files")
+            else:
+                for tf in test_files:
+                    try:
+                        source = zf.read(tf).decode("utf-8")
+                        if not re.search(r"(?:static\s+void\s+test\w*\s*\(|@Test\b)", source):
+                            result.add_warning(f"Test file '{tf}' contains no static test methods")
+                    except Exception:
+                        result.add_warning(f"Could not read test file '{tf}'")
         else:
-            named_tests = [n for n in test_files if Path(n).name.startswith("test_")]
-            if not named_tests:
-                result.add_warning("No test files follow test_*.py naming convention")
+            test_files = [n for n in names if n.startswith("tests/") and n.endswith(".py")]
+            if not test_files:
+                result.add_error("Missing tests/ directory or it has no .py files")
+            else:
+                named_tests = [n for n in test_files if Path(n).name.startswith("test_")]
+                if not named_tests:
+                    result.add_warning("No test files follow test_*.py naming convention")
 
-            # Check that test files contain actual test functions
-            for tf in test_files:
-                try:
-                    source = zf.read(tf).decode("utf-8")
-                    if not _has_test_function(source):
-                        result.add_warning(f"Test file '{tf}' contains no test functions or classes")
-                except Exception:
-                    result.add_warning(f"Could not read test file '{tf}'")
+                # Check that test files contain actual test functions
+                for tf in test_files:
+                    try:
+                        source = zf.read(tf).decode("utf-8")
+                        if not _has_test_function(source):
+                            result.add_warning(f"Test file '{tf}' contains no test functions or classes")
+                    except Exception:
+                        result.add_warning(f"Could not read test file '{tf}'")
 
         # Check instructions (warning only)
         has_instructions = "INSTRUCTIONS.md" in names or manifest_data.get("instructions", "").strip() != ""

@@ -5,25 +5,38 @@
   "language": "python",
   "entry_file": "lesson_01.py",
   "test_command": "python -m pytest tests/",
-  "concept_tags": ["functions", "return_vs_print"],
+  "concept_tags": [
+    "functions",
+    "return_vs_print"
+  ],
   "diagnostic_cases": [
     {
       "name": "adds two numbers",
       "function_name": "add_numbers",
-      "args": [2, 3],
+      "args": [
+        2,
+        3
+      ],
       "expected": 5
     },
     {
       "name": "adds zero",
       "function_name": "add_numbers",
-      "args": [0, 8],
+      "args": [
+        0,
+        8
+      ],
       "expected": 8
     },
     {
       "name": "adds negative numbers",
       "function_name": "add_numbers",
-      "args": [-2, -4],
+      "args": [
+        -2,
+        -4
+      ],
       "expected": -6
     }
-  ]
+  ],
+  "track": "basics"
 }

@@ -10,6 +10,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+#: Languages a lesson pack may declare. ``python`` is the historical default;
+#: ``java`` packs are graded through :mod:`ducky.java_driver`. Loaders treat a
+#: missing language as ``python`` so older packs keep working unchanged.
+SUPPORTED_LANGUAGES = ("python", "java")
+DEFAULT_LANGUAGE = "python"
+
 
 def manifest_relative_path(value: str, field_name: str = "path") -> Path:
     text = str(value).replace("\\", "/").strip()
@@ -31,8 +37,13 @@ class DuckyManifest:
     diagnostic_cases: list[dict[str, Any]] = field(default_factory=list)
     instructions: str = ""
     quizzes: bool = False
+    track: str = ""
+    prerequisites: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        self.language = str(self.language or DEFAULT_LANGUAGE).strip().lower() or DEFAULT_LANGUAGE
+        self.track = str(self.track or "").strip()
+        self.prerequisites = [str(p).strip() for p in (self.prerequisites or []) if str(p).strip()]
         self.lesson_id = str(self.lesson_id).strip()
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", self.lesson_id):
             raise ValueError(
@@ -57,17 +68,26 @@ class DuckyManifest:
         diagnostic_cases = data.get("diagnostic_cases", [])
         if not isinstance(diagnostic_cases, list):
             raise ValueError("diagnostic_cases must be a list")
+        prerequisites = data.get("prerequisites", [])
+        if not isinstance(prerequisites, list):
+            raise ValueError("prerequisites must be a list")
+        language = str(data.get("language", DEFAULT_LANGUAGE)).strip().lower() or DEFAULT_LANGUAGE
+        # Java packs are graded by the Java driver, which ignores
+        # test_command; defaulting it to a pytest command would mislead.
+        default_command = "" if language == "java" else "python -m pytest tests/"
         return cls(
             lesson_id=str(data["lesson_id"]),
             title=str(data["title"]),
             entry_file=entry_file,
-            language=str(data.get("language", "python")),
+            language=language,
             pack_version=str(data.get("pack_version", "1.0")),
-            test_command=str(data.get("test_command", "python -m pytest tests/")),
+            test_command=str(data.get("test_command", default_command)),
             concept_tags=[str(tag) for tag in concept_tags],
             diagnostic_cases=diagnostic_cases,
             instructions=str(data.get("instructions", "")),
             quizzes=bool(data.get("quizzes", False)),
+            track=str(data.get("track", "")),
+            prerequisites=[str(p) for p in prerequisites],
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -85,6 +105,10 @@ class DuckyManifest:
             result["instructions"] = self.instructions
         if self.quizzes:
             result["quizzes"] = True
+        if self.track:
+            result["track"] = self.track
+        if self.prerequisites:
+            result["prerequisites"] = list(self.prerequisites)
         return result
 
 

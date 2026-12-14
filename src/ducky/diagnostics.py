@@ -87,6 +87,18 @@ def classify_failure(
     raw_output_str = str(raw_output or "")
     combined = "\n".join([error_str, raw_output_str])
 
+    # ── Java compile errors ─────────────────────────────
+    # javac reports "SomeFile.java:12: error: ..." and, for a call to a
+    # method the student did not define, a "cannot find symbol" block whose
+    # symbol line names the missing method. That is the Java shape of the
+    # Python function_not_found diagnosis, so the rename hints still apply.
+    if "error: cannot find symbol" in combined:
+        if re.search(r"symbol:\s+method\s+\w+\s*\(", combined):
+            return "function_not_found"
+        return "compile_error"
+    if re.search(r"(?m)^.*\.java:\d+: error:", combined):
+        return "compile_error"
+
     # ── Syntax / import errors ──────────────────────────
     if "SyntaxError" in combined or "IndentationError" in combined:
         return "syntax_error"
@@ -142,9 +154,9 @@ def classify_failure(
             # `while True: pass` used to get "timeout" and would now get
             # something that points nowhere near their loop.
             return "timeout"
-        if "ZeroDivisionError" in combined:
+        if "ZeroDivisionError" in combined or "ArithmeticException" in combined:
             return "division_by_zero"
-        if "IndexError" in combined:
+        if "IndexError" in combined or "ArrayIndexOutOfBoundsException" in combined or "StringIndexOutOfBoundsException" in combined:
             return "index_out_of_range"
         if "KeyError" in combined:
             return "missing_key"
@@ -243,6 +255,11 @@ def hint_for_diagnosis(diagnosis: str, context: dict | None = None, level: int =
             "Python could not read your code. Check for missing colons (:), "
             "matching parentheses, and correct indentation."
         ),
+        "compile_error": (
+            "Java could not compile your code, so no tests ran. The first "
+            "error line shows the file and line to fix — usually a missing "
+            "semicolon, a bracket that does not close, or a type mismatch."
+        ),
         "function_not_found": _build_function_not_found_hint(context, level=1),
         "import_error": (
             "A module name in your code could not be found. Double-check the spelling in your ``import`` statement."
@@ -317,6 +334,12 @@ def hint_for_diagnosis(diagnosis: str, context: dict | None = None, level: int =
             "includes a line number — look at that line and the one before it. "
             "Common causes: missing ``:`` after ``def``/``if``/``for``, "
             "unclosed parentheses, or mismatched indentation."
+        ),
+        "compile_error": (
+            "Java stopped at compile time. Read the first ``error:`` line: it "
+            "gives the file and line number. The caret (``^``) on the next "
+            "line points at the exact spot. Fix that first error — later "
+            "ones are often side effects of it."
         ),
         "function_not_found": _build_function_not_found_hint(context, level=2),
         "import_error": (
@@ -416,6 +439,16 @@ def hint_for_diagnosis(diagnosis: str, context: dict | None = None, level: int =
             "are properly closed\n"
             "  • Use consistent indentation (4 spaces per level)\n"
             "  • Strings must have matching quote marks ``'...'`` or ``\"...\"``"
+        ),
+        "compile_error": (
+            "Java could not compile your code. Work through the first error:\n"
+            "  • ``error: ';' expected`` — a statement is missing its semicolon\n"
+            "  • ``error: incompatible types`` — the value on the right does not\n"
+            "    match the declared type on the left; check int vs double vs String\n"
+            "  • ``error: cannot find symbol`` — a name is misspelled or not defined\n"
+            "  • Every opening brace ``{`` needs a closing ``}``\n"
+            "Fix the first error, compile again, and repeat — javac lists errors\n"
+            "top to bottom, and one bad line often causes the rest."
         ),
         "function_not_found": _build_function_not_found_hint(context, level=3),
         "import_error": (
