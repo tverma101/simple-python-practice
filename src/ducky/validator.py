@@ -116,7 +116,7 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
             except ValueError as exc:
                 result.add_error(str(exc), "entry_file")
         lesson_id = str(manifest_data.get("lesson_id", ""))
-        if lesson_id and not re.fullmatch(r"[A-Za-z0-9_.-]+", lesson_id):
+        if lesson_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", lesson_id):
             result.add_error("lesson_id must contain only letters, numbers, '.', '_' or '-'.", "lesson_id")
         language = str(manifest_data.get("language", "python") or "python").strip().lower()
         if language not in SUPPORTED_LANGUAGES:
@@ -131,7 +131,9 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
             if name in seen_names:
                 result.add_error(f"Duplicate ZIP member: {name}")
             seen_names.add(name)
-            if ".." in name or name.startswith("/"):
+            if ".." in Path(name).parts or name.startswith("/"):
+                # Path parts, not substring: "starter/my..notes.py" is a safe
+                # filename that merely contains two dots in a row.
                 result.add_error(f"Unsafe path in ZIP: {name}")
             info = zf.getinfo(name)
             if ((info.external_attr >> 16) & 0o170000) == 0o120000:
@@ -154,8 +156,15 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
             # Check entry_file exists in starter
             entry = manifest_data.get("entry_file", "")
             if entry:
-                entry_path = f"starter/{entry}"
-                if entry_path not in names:
+                try:
+                    # Normalize the way the pack loader does, so "./main.py"
+                    # and "main.py" resolve to the same starter member.
+                    entry = manifest_relative_path(str(entry), "entry_file").as_posix()
+                except ValueError as exc:
+                    result.add_error(str(exc), "entry_file")
+                    entry = ""
+                entry_path = f"starter/{entry}" if entry else ""
+                if entry and entry_path not in names:
                     result.add_error(f"Entry file '{entry}' not found in starter/")
                 elif language == "java":
                     # The Java driver runs the class named by the entry file
@@ -204,7 +213,11 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
                         result.add_warning(f"Could not read test file '{tf}'")
 
         # Check instructions (warning only)
-        has_instructions = "INSTRUCTIONS.md" in names or manifest_data.get("instructions", "").strip() != ""
+        instructions_value = manifest_data.get("instructions", "")
+        if not isinstance(instructions_value, str):
+            result.add_error("manifest 'instructions' must be a string", "instructions")
+            instructions_value = ""
+        has_instructions = "INSTRUCTIONS.md" in names or instructions_value.strip() != ""
         if not has_instructions:
             result.add_warning("No instructions found (INSTRUCTIONS.md or manifest instructions)")
 

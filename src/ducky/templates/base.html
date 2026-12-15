@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ title }} · Simple Python Practice</title>
+<!-- Pre-paint theme: set data-theme from the stored choice before the
+     stylesheets apply, so an explicit Light/Dark never flashes the OS
+     theme first. "System" (or nothing stored) leaves the attribute off
+     and the media query governs. -->
+<script>
+  try {
+    var storedTheme = localStorage.getItem('ducky-theme');
+    if (storedTheme === 'light' || storedTheme === 'dark') {
+      document.documentElement.dataset.theme = storedTheme;
+    }
+  } catch (e) { /* private mode: fall back to the OS setting */ }
+</script>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/workspace.css">
 </head>
@@ -11,18 +23,34 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
   <a class="btn btn--ghost" href="/">Practice</a>
+  <a class="btn btn--ghost" href="/practice">Problems</a>
   <p class="topbar__title">{{ title }}</p>
   <div class="topbar__spacer"></div>
-  <nav class="topbar__nav" aria-label="Main">
-    <button type="button" class="btn btn--ghost" id="theme-toggle" aria-pressed="false">
-      <span class="icon" aria-hidden="true">◐</span> Theme
-    </button>
-  </nav>
+  <button type="button" class="rail-search" id="palette-open">
+    Search <kbd>Ctrl K</kbd>
+  </button>
+  <div class="seg-group" role="radiogroup" aria-label="Appearance">
+    <label class="seg-item"><input type="radio" name="appearance" value="system" class="visually-hidden">System</label>
+    <label class="seg-item"><input type="radio" name="appearance" value="light" class="visually-hidden">Light</label>
+    <label class="seg-item"><input type="radio" name="appearance" value="dark" class="visually-hidden">Dark</label>
+  </div>
 </header>
-<main id="main">
+<main id="main" class="page">
 {{{ body }}}
 </main>
+<div class="palette-backdrop" id="palette" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Search problems">
+    <div class="palette-search">
+      <input class="palette-input" id="palette-input" type="search"
+             placeholder="Search problems and pages" autocomplete="off"
+             aria-label="Search problems and pages">
+    </div>
+    <ul class="palette-list" id="palette-list"></ul>
+    <p class="palette-foot">↑↓ navigate · Enter open · Esc close</p>
+  </div>
+</div>
 <script type="module" src="/static/js/theme.js"></script>
+<script type="module" src="/static/js/palette.js"></script>
 <script type="module">
   import { initSignIn } from "/static/js/app.js";
   initSignIn();

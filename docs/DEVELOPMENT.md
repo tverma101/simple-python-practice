@@ -124,7 +124,7 @@ test:
 - **CodeMirror mounted and parsed.** A bare specifier missing from the import map
   produces a dead editor with *no* console error and no exception. The page looks
   correct in a screenshot.
-- **`static/js/editor.js` fires `onChange`.** This is the check that catches dead
+- **`src/ducky/static/js/editor.js` fires `onChange`.** This is the check that catches dead
   autosave. The editor mounts and looks perfect while `onChange` throws, because
   the failure is in the handler rather than in rendering. It was found by
   `onChange` calling `view.updateListener.of(...)`: `updateListener` is a static

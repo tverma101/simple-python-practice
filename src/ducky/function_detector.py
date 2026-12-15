@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import sys
 from pathlib import Path
 
 
@@ -17,11 +18,36 @@ def extract_function_names(source: str) -> list[str]:
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    return sorted(
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_top_level(node, tree)
-    )
+    return sorted(set(_module_level_def_names(tree)))
+
+
+def _module_level_def_names(tree: ast.Module) -> list[str]:
+    """Names defined at module level, descending through conditional blocks.
+
+    A definition under a module-level ``if``/``try``/``with`` is still a
+    module-level definition once that block runs, so those bodies count as
+    top level; definitions inside another function or class do not.
+    """
+    names: list[str] = []
+
+    def visit(body: list[ast.stmt]) -> None:
+        for stmt in body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.append(stmt.name)
+            elif isinstance(stmt, ast.If):
+                visit(stmt.body)
+                visit(stmt.orelse)
+            elif isinstance(stmt, ast.Try):
+                visit(stmt.body)
+                visit(stmt.orelse)
+                visit(stmt.finalbody)
+                for handler in stmt.handlers:
+                    visit(handler.body)
+            elif isinstance(stmt, ast.With):
+                visit(stmt.body)
+
+    visit(tree.body)
+    return names
 
 
 def extract_function_names_from_file(path: str | Path) -> list[str]:
@@ -59,9 +85,12 @@ def _find_test_function_calls_in_source(source: str) -> set[str]:
     called: set[str] = set()
 
     for node in ast.walk(tree):
-        # import from solution: from solution import add, sub
+        # import from the student module: from solution import add, sub —
+        # or from main/grade_calculator/etc. Any non-stdlib, non-test module
+        # counts; restricting to the literal name "solution" missed every
+        # pack whose entry file is named something else.
         if isinstance(node, ast.ImportFrom):
-            if node.module and "solution" in node.module.lower():
+            if node.module and not _is_stdlib_or_test_module(node.module):
                 for alias in node.names:
                     called.add(alias.name)
 
@@ -84,7 +113,30 @@ def _find_test_function_calls_in_source(source: str) -> set[str]:
                 if not name.startswith("_") and name not in _BUILTINS:
                     called.add(name)
 
+    # Names the test file itself defines (helpers, fixtures) are test
+    # infrastructure, not expectations on student code.
+    called.difference_update(_module_level_def_names(tree))
     return called
+
+
+def _is_stdlib_or_test_module(module: str) -> bool:
+    root = module.split(".", 1)[0]
+    if root in _TEST_HELPER_NAMES or root in {"pytest", "unittest", "ducky", "tests"}:
+        return True
+    stdlib = getattr(sys, "stdlib_module_names", None)
+    if stdlib is not None:
+        return root in stdlib
+    # Python 3.10 fallback: a spec found in the stdlib tree counts as stdlib;
+    # an unfound name is a student module (not importable from here anyway).
+    try:
+        import importlib.util
+
+        spec = importlib.util.find_spec(root)
+    except (ImportError, ValueError):
+        return False
+    if spec is None or spec.origin is None:
+        return False
+    return "site-packages" not in spec.origin and "dist-packages" not in spec.origin
 
 
 def extract_expected_functions_from_tests(test_dir: str | Path) -> set[str]:
@@ -99,7 +151,7 @@ def extract_expected_functions_from_tests(test_dir: str | Path) -> set[str]:
         return set()
 
     expected: set[str] = set()
-    for test_file in sorted(test_dir.glob("*.py")):
+    for test_file in sorted(test_dir.rglob("*.py")):
         try:
             source = test_file.read_text(encoding="utf-8")
             expected.update(_find_test_function_calls_in_source(source))

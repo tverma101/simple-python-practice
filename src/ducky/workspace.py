@@ -131,10 +131,15 @@ def _slugify_dir(name: str) -> str:
 
 
 def scan_workspace_for_lessons() -> list[dict]:
-    """Scan workspace subdirectories for lesson-like directories.
+    """Scan the workspace recursively for lesson-like directories.
 
-    A directory is considered a lesson if it has a ``tests/`` subdirectory
-    with at least one ``.py`` file.
+    Two shapes qualify:
+
+    * a directory with a ``manifest.json`` at any depth -- the organized
+      ``assignments/<language>/<track>/<NN_slug>/`` layout (this is also
+      how Java lessons, whose tests are ``*.java``, are found); and
+    * a top-level directory with a ``tests/`` subdirectory containing at
+      least one ``.py`` file (the legacy flat layout).
 
     Returns a list of dicts with the same shape as
     :func:`list_available_lessons` entries, plus ``detected: True`` and
@@ -144,33 +149,74 @@ def scan_workspace_for_lessons() -> list[dict]:
     try:
         if not ws.is_dir():
             return []
-        entries = sorted(ws.iterdir())
     except OSError:
         return []
 
-    detected: list[dict] = []
+    candidates: list[Path] = []
+    seen: set[Path] = set()
 
+    def _hidden_parts(path: Path) -> bool:
+        try:
+            parts = path.resolve().relative_to(ws.resolve()).parts
+        except (OSError, ValueError):
+            return True
+        return any(part.startswith(".") for part in parts)
+
+    # Manifest lessons first: nested, language-aware, and authoritative
+    # for id/title/entry when the manifest carries them.
+    try:
+        manifest_paths = sorted(ws.rglob("manifest.json"))
+    except OSError:
+        manifest_paths = []
+    manifests: dict[Path, dict] = {}
+    for manifest_path in manifest_paths:
+        entry = manifest_path.parent
+        if _hidden_parts(entry) or entry.resolve() in seen:
+            continue
+        seen.add(entry.resolve())
+        candidates.append(entry)
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifests[entry] = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            manifests[entry] = {}
+
+    # Legacy flat detection for top-level dirs the manifest scan missed.
+    try:
+        entries = sorted(ws.iterdir())
+    except OSError:
+        entries = []
     for entry in entries:
         if not entry.is_dir() or entry.name.startswith("."):
             continue
-
+        if entry.resolve() in seen:
+            continue
         tests_dir = entry / "tests"
-        if not tests_dir.is_dir():
+        if not tests_dir.is_dir() or not list(tests_dir.glob("*.py")):
             continue
-        test_files = list(tests_dir.glob("*.py"))
-        if not test_files:
-            continue
+        seen.add(entry.resolve())
+        candidates.append(entry)
 
-        lesson_id = _DETECTED_LESSON_PREFIX + _slugify_dir(entry.name)
-        title = entry.name.replace("_", " ").replace("-", " ").title()
-        title = re.sub(r"\s+", " ", title).strip()
+    detected: list[dict] = []
+    for entry in candidates:
+        manifest = manifests.get(entry, {})
 
-        # Pick the first .py file in the root (outside tests/) as entry
-        entry_files = sorted(
-            p for p in entry.glob("*.py")
-            if p.parent == entry and not p.name.startswith(".")
+        lesson_id = str(manifest.get("lesson_id") or "") or (
+            _DETECTED_LESSON_PREFIX + _slugify_dir(entry.name)
         )
-        entry_file = entry_files[0].name if entry_files else ""
+        title = str(manifest.get("title") or "")
+        if not title:
+            title = entry.name.replace("_", " ").replace("-", " ").title()
+            title = re.sub(r"\s+", " ", title).strip()
+
+        entry_file = str(manifest.get("entry_file") or "")
+        if not entry_file:
+            # Pick the first .py file in the root (outside tests/) as entry
+            entry_files = sorted(
+                p for p in entry.glob("*.py")
+                if p.parent == entry and not p.name.startswith(".")
+            )
+            entry_file = entry_files[0].name if entry_files else ""
 
         meta = _read_meta(entry)
         status = meta.get("status", "not_started")
@@ -180,6 +226,8 @@ def scan_workspace_for_lessons() -> list[dict]:
             "lesson_id": lesson_id,
             "title": title,
             "entry_file": entry_file,
+            "language": str(manifest.get("language") or "python").lower(),
+            "track": str(manifest.get("track") or ""),
             "instructions": (entry / "INSTRUCTIONS.md").read_text(encoding="utf-8")
             if (entry / "INSTRUCTIONS.md").is_file() else "",
             "status": status,

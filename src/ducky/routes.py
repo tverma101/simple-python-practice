@@ -18,6 +18,7 @@ violations in the codebase this replaces:
 from __future__ import annotations
 
 import time
+import urllib.parse
 from dataclasses import replace
 from typing import Any
 
@@ -35,7 +36,10 @@ def register_routes(router: Router, app: WebApp) -> Router:
     # No credential. Looking at a problem should not require proving who you are.
 
     def index(request: Request) -> Response:
-        return _render(request, app, "index.html", {"page": "home"})
+        return _render(
+            request, app, "index.html",
+            {"page": "home", "title": "Practice"},
+        )
 
     def problem_list(request: Request) -> Response:
         topic = _query(request, "topic")
@@ -55,6 +59,10 @@ def register_routes(router: Router, app: WebApp) -> Router:
             app, topic=topic, difficulty=difficulty, search=search,
             limit=per_page, offset=start,
         )
+        # Progress rings from this student's latest run per problem. The
+        # dash array is precomputed here because the template engine has
+        # no arithmetic; problems with no run get an empty dash string.
+        _annotate_rings(app, request, problems)
         # Pagination. The list hard-capped at 200 and told the reader to narrow
         # the search, so 2,400 of 2,603 problems were reachable only by guessing
         # a filter. A student browsing in order simply hit a wall.
@@ -64,6 +72,19 @@ def register_routes(router: Router, app: WebApp) -> Router:
             "problems.html",
             {
                 "page": "practice",
+                "title": "Problems",
+                # The template engine has no arithmetic, so the neighbouring
+                # page numbers are computed here; the filter suffix is
+                # URL-encoded here for the same reason (a search term with
+                # '&' or '#' otherwise splits into extra parameters).
+                "page_prev": page_no - 1 if page_no > 1 else 0,
+                "page_next": page_no + 1 if page_no < page_count else 0,
+                "filter_qs": (
+                    "&" + urllib.parse.urlencode(
+                        {k: v for k, v in (("topic", topic), ("difficulty", difficulty), ("q", search)) if v}
+                    )
+                    if (topic or difficulty or search) else ""
+                ),
                 # Already paged by the store. Slicing again here re-sliced the
                 # page, so every page after the first came back empty.
                 "problems": problems,
@@ -392,8 +413,6 @@ def _grade(
     the most reliable way to guarantee that is for the answer to never leave the
     function that computed it.
     """
-    submitted = ProblemSpecProxy(spec, code)
-
     # Run means "check my work against the samples", so the hidden cases are
     # stripped before grading rather than merely hidden in the response. Running
     # them and withholding the answer still burns the grader's time budget on
@@ -408,6 +427,11 @@ def _grade(
             spec,
             test_cases=[tc for tc in spec.test_cases if not tc.is_hidden],
         )
+
+    # The proxy copies the spec into its own __dict__ at construction, so it
+    # must be built from the (possibly stripped) spec above -- building it
+    # first meant "Run samples" graded the hidden cases too.
+    submitted = ProblemSpecProxy(spec, code)
 
     # Concurrency bound. The rate limiter above bounds arrivals per minute, but
     # each run holds a CPU for up to wall_seconds, so simultaneous requests all
@@ -504,6 +528,30 @@ def _is_shippable(spec: Any) -> bool:
 
 def _query(request: Request, name: str) -> str:
     return ((request.query.get(name) or [""])[0] or "").strip()
+
+
+def _annotate_rings(app: WebApp, request: Request, problems: list[dict[str, Any]]) -> None:
+    """Set ring_dash/ring_full on each row from the student's latest runs."""
+    token = _session_token(request)
+    latest: dict[str, Any] = {}
+    run_log = getattr(app, "run_log", None)
+    if token and run_log is not None:
+        try:
+            latest = run_log.latest_by_slug(token)
+        except Exception:  # a broken log must not break browsing
+            latest = {}
+    circumference = 43.98  # 2*pi*7 for the 18px ring geometry
+    for problem in problems:
+        run = latest.get(problem.get("slug", ""))
+        total = int(run["cases_total"]) if run else 0
+        passed = int(run["cases_passed"]) if run else 0
+        if total > 0:
+            share = max(0.0, min(1.0, passed / total))
+            problem["ring_dash"] = f"{circumference * share:.2f} {circumference:.2f}"
+            problem["ring_full"] = share >= 1.0
+        else:
+            problem["ring_dash"] = ""
+            problem["ring_full"] = False
 
 
 def _verified_page(

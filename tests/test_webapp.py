@@ -621,16 +621,18 @@ class TestStaticAssets:
         "/static/js/problem.js",
         "/static/js/editor.js",
         "/static/js/theme.js",
+        "/static/js/palette.js",
         "/static/vendor/cm/view.js",
         "/static/vendor/cm/state.js",
         "/static/vendor/cm/lang-python.js",
+        "/static/vendor/cm/lang-java.js",
     ]
 
     def test_every_referenced_asset_is_served(self, app, tmp_path):
         # A real static tree, since the app is served from one.
         from pathlib import Path
 
-        root = Path(__file__).resolve().parent.parent / "static"
+        root = Path(__file__).resolve().parent.parent / "src" / "ducky" / "static"
         assert root.is_dir(), "the shipped static tree is missing"
         app.static.root = root.resolve()
         for asset in self.ASSETS:
@@ -645,7 +647,7 @@ class TestStaticAssets:
 
         from ducky.webapp import serve
 
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = (Path(__file__).resolve().parent.parent / "src" / "ducky" / "static").resolve()
         server = serve(app, host="127.0.0.1", port=0)
         port = server.server_address[1]
         try:
@@ -668,14 +670,14 @@ class TestStaticAssets:
         """A wrong MIME type makes the browser refuse to execute the module."""
         from pathlib import Path
 
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = (Path(__file__).resolve().parent.parent / "src" / "ducky" / "static").resolve()
         served = app.static.serve("/static/js/problem.js")
         assert "javascript" in served.content_type
 
     def test_traversal_is_still_refused_after_prefix_stripping(self, app):
         from pathlib import Path
 
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = (Path(__file__).resolve().parent.parent / "src" / "ducky" / "static").resolve()
         for attempt in (
             "/static/../../etc/passwd",
             "/static/../pyproject.toml",

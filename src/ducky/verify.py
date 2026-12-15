@@ -269,8 +269,11 @@ for case in _CASES:
         record["printed"] = printed
         record["returned_repr"] = _describe(returned)
         record["returned_type"] = type(returned).__name__
-        if returned is None and printed != "":
+        if returned is None and (printed != "" or isinstance(case["expected"], str)):
             # Print-style problem: the answer is what came out. Compared with
+            # (An expected "" with no output at all is the same case: a
+            # correct prints-nothing solution must not fall through to the
+            # return-value comparison and fail as '' vs None.)
             # Ducky's existing output normalizer rather than a fresh rule, so a
             # problem verified here is graded the same way it will be later --
             # a trailing newline must not decide whether a solution is correct.

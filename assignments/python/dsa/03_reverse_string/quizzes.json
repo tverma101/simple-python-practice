@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_03_reverse_string",
+  "lesson_id": "python_dsa.lesson_03_reverse_string",
+  "title": "Reverse String Quiz",
+  "description": "Check your understanding of reversing a string with two pointers.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "When reversing a string with two pointers, when do you stop swapping?",
+      "options": [
+        "After one swap",
+        "When the pointers meet or cross in the middle",
+        "When the left pointer reaches the end",
+        "After every character is swapped twice"
+      ],
+      "correct": "When the pointers meet or cross in the middle",
+      "explanation": "Each swap fixes two characters, so once the pointers meet every character is already in place."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "Python strings can be mutated in place, so s[0] = 'x' works on a string.",
+      "correct": "false",
+      "explanation": "Strings are immutable; convert to a list to swap characters, then join back."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def reverse_string(s):\n    return s[::-1]\n\nprint(reverse_string('abc'))",
+      "correct": "cba",
+      "explanation": "The slice [::-1] walks the string backwards, giving 'cba'."
+    }
+  ]
+}

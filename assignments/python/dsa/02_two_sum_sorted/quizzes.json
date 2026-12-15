@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_02_two_sum_sorted",
+  "lesson_id": "python_dsa.lesson_02_two_sum_sorted",
+  "title": "Two Sum Sorted Quiz",
+  "description": "Check your understanding of the two-pointer technique on sorted arrays.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "In two-pointer two-sum on a sorted array, if the current sum is smaller than the target, which pointer moves?",
+      "options": [
+        "The right pointer moves left",
+        "The left pointer moves right",
+        "Both pointers move",
+        "Neither pointer moves"
+      ],
+      "correct": "The left pointer moves right",
+      "explanation": "The sum is too small, so discard the smallest value by advancing the left pointer."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "The two-pointer technique for this problem requires the array to be sorted.",
+      "correct": "true",
+      "explanation": "Moving pointers based on sum comparisons only works because the input is sorted."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def two_sum_sorted(nums, target):\n    left, right = 0, len(nums) - 1\n    while left < right:\n        total = nums[left] + nums[right]\n        if total == target:\n            return (left, right)\n        elif total < target:\n            left += 1\n        else:\n            right -= 1\n    return (-1, -1)\n\nprint(two_sum_sorted([2, 7, 11, 15], 18))",
+      "correct": "(1, 2)",
+      "explanation": "7 + 11 = 18, at zero-based indices 1 and 2."
+    }
+  ]
+}

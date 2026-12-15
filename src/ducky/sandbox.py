@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import stat
 import sys
 from collections.abc import Iterable
@@ -167,6 +168,15 @@ BLOCKED_MODULES = frozenset(
         # Credential and host snooping
         "getpass", "pwd", "grp", "crypt", "platform", "keyring",
         "faulthandler", "cProfile", "pstats", "timeit",
+        # Indirect equivalents of blocked builtins. io.open is open(),
+        # operator.attrgetter is getattr(), and the archive/database/config
+        # modules all hand back open files or attribute access by name.
+        # Each was demonstrated passing layer 1 while its direct spelling
+        # was rejected (audit repro, 2026-12); blocking the direct spelling
+        # only is what made the denylist decorative.
+        "io", "operator",
+        "gzip", "bz2", "lzma", "tarfile", "zipfile",
+        "sqlite3", "dbm", "configparser", "logging",
     }
 )
 
@@ -329,6 +339,30 @@ def _walk_for_violations(tree: ast.AST, findings: _ASTFindings) -> None:
                         "blocked_attribute",
                         f"Accessing '{attr}' is not allowed in this exercise.",
                         line=node.lineno,
+                    )
+                )
+            elif attr in BLOCKED_NAMES:
+                # obj.open / obj.getattr / obj.exec spell the blocked builtin
+                # as an attribute. The Name check below cannot see these, so
+                # io.open(...) used to pass while open(...) was rejected.
+                findings.violations.append(
+                    SandboxViolation(
+                        "blocked_attribute",
+                        f"Accessing '{attr}' is not allowed in this exercise.",
+                        line=node.lineno,
+                    )
+                )
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, str) and re.search(r"\{[^}]*\.__[A-Za-z_]\w*__", node.value):
+                # "{0.__class__.__mro__}".format(x) performs attribute access
+                # driven by the format string, invisible to the Attribute
+                # check above. Plain format specs ("{:.2f}") do not match:
+                # they carry no dotted __dunder__ field.
+                findings.violations.append(
+                    SandboxViolation(
+                        "blocked_attribute",
+                        "Format-string attribute access is not allowed in this exercise.",
+                        line=getattr(node, "lineno", None),
                     )
                 )
         elif isinstance(node, ast.Name):
@@ -592,7 +626,11 @@ def truncate_output(text: str, limit: int) -> tuple[str, bool]:
     if limit <= 0 or len(text) <= limit:
         return text, False
     marker = f"\n... [output truncated at {limit} bytes] ...\n"
-    return text[: max(0, limit - len(marker))] + marker, True
+    if len(marker) >= limit:
+        # A limit smaller than the marker itself must still be honoured:
+        # the contract is that the result never exceeds `limit` characters.
+        return marker[:limit], True
+    return text[: limit - len(marker)] + marker, True
 
 
 @dataclass

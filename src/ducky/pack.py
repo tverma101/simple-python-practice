@@ -41,6 +41,14 @@ class DuckyManifest:
     prerequisites: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        # lesson_id doubles as a path segment downstream (workspace lesson
+        # lookup joins paths with it), so "." and ".." must never validate:
+        # Path(root) / ".." escapes the root. Require a leading alphanumeric.
+        if self.lesson_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", str(self.lesson_id)):
+            raise ValueError(
+                "lesson_id must start with a letter or digit and contain only "
+                "letters, numbers, '.', '_' or '-'"
+            )
         self.language = str(self.language or DEFAULT_LANGUAGE).strip().lower() or DEFAULT_LANGUAGE
         self.track = str(self.track or "").strip()
         self.prerequisites = [str(p).strip() for p in (self.prerequisites or []) if str(p).strip()]
@@ -150,9 +158,13 @@ def create_duckypack(
     quizzes_bytes: bytes | None = None
     if quizzes_path is not None:
         quizzes_file = Path(quizzes_path).resolve()
-        if quizzes_file.is_file():
-            quizzes_bytes = quizzes_file.read_bytes()
-            manifest.quizzes = True
+        if not quizzes_file.is_file():
+            # An explicitly given quiz file that does not exist is a build
+            # error, not a quiet omission: the teacher asked for a quiz in
+            # the pack and would otherwise ship without one, unknowing.
+            raise FileNotFoundError(f"quizzes file not found: {quizzes_file}")
+        quizzes_bytes = quizzes_file.read_bytes()
+        manifest.quizzes = True
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{out_path.name}.", suffix=".tmp", dir=out_path.parent)
@@ -182,10 +194,26 @@ def create_duckypack(
     return out_path
 
 
+#: Upper bounds for unpacking a pack. A lesson pack is starter code, tests
+#: and instructions — kilobytes, not megabytes. Without a cap, a 31 KB pack
+#: could expand to tens of megabytes on disk (zip bomb), and `extractall`
+#: would happily write all of it before any content check ran.
+MAX_PACK_MEMBERS = 2000
+MAX_PACK_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+
+
 def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
     dest = dest.resolve()
+    members = zf.infolist()
+    if len(members) > MAX_PACK_MEMBERS:
+        raise ValueError(f"pack has too many files ({len(members)} > {MAX_PACK_MEMBERS})")
+    total_size = sum(member.file_size for member in members)
+    if total_size > MAX_PACK_UNCOMPRESSED_BYTES:
+        raise ValueError(
+            f"pack expands to {total_size} bytes, over the {MAX_PACK_UNCOMPRESSED_BYTES}-byte limit"
+        )
     seen_names: set[str] = set()
-    for member in zf.infolist():
+    for member in members:
         name = member.filename.replace("\\", "/")
         if name in seen_names:
             raise ValueError(f"duplicate zip member: {member.filename}")

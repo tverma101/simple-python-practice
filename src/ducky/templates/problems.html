@@ -1,27 +1,39 @@
-<h1 style="font-size:var(--text-xl);margin:0 0 var(--space-4)">
+<h1 style="font-size:var(--text-xl);margin:0">
   {{ total }} problem{% if total != 1 %}s{% endif %}
 </h1>
-<form method="get" action="/practice" style="display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--space-5)">
+<div class="rule" aria-hidden="true"></div>
+<form method="get" action="/practice" style="display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:flex-end;margin:var(--space-4) 0 var(--space-5)">
   <div>
     <label for="q" style="display:block;font-size:var(--text-sm);font-weight:600;margin-bottom:var(--space-1)">Search titles</label>
     <input id="q" name="q" value="{{ filters.q }}" style="min-height:var(--target-min);padding:0 var(--space-3);font:inherit;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary)">
   </div>
   <div>
+    <label for="topic" style="display:block;font-size:var(--text-sm);font-weight:600;margin-bottom:var(--space-1)">Topic</label>
+    <select id="topic" name="topic" style="min-height:var(--target-min);padding:0 var(--space-3);font:inherit;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary)">
+      <option value="">Any</option>
+      {% for topic in topics %}<option value="{{ topic }}"{% if topic == filters.topic %} selected{% endif %}>{{ topic }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
     <label for="difficulty" style="display:block;font-size:var(--text-sm);font-weight:600;margin-bottom:var(--space-1)">Difficulty</label>
     <select id="difficulty" name="difficulty" style="min-height:var(--target-min);padding:0 var(--space-3);font:inherit;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary)">
       <option value="">Any</option>
-      {% for level in difficulties %}<option value="{{ level }}">{{ level }}</option>{% endfor %}
+      {% for level in difficulties %}<option value="{{ level }}"{% if level == filters.difficulty %} selected{% endif %}>{{ level }}</option>{% endfor %}
     </select>
   </div>
   <button class="btn" type="submit">Filter</button>
 </form>
 {% if problems %}
-<ul style="list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)">
+<ul class="lead-list">
   {% for p in problems %}
   <li>
-    <a href="/p/{{ p.slug }}" style="display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap;padding:var(--space-3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);background:var(--bg-surface);text-decoration:none;color:inherit">
-      <span style="font-weight:600;flex:1 1 16rem;min-width:0;overflow-wrap:anywhere">{{ p.title }}</span>
-      <span class="chip">{{ p.difficulty }}</span>
+    <a class="lead" href="/p/{{ p.slug }}">
+      {% if p.ring_dash %}<svg class="ring{% if p.ring_full %} is-full{% endif %}" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle class="ring-track" cx="9" cy="9" r="7"/><circle class="ring-fill" cx="9" cy="9" r="7" stroke-dasharray="{{ p.ring_dash }}" transform="rotate(-90 9 9)"/></svg>{% endif %}
+      <span class="lead-title">{{ p.title }}</span>
+      <span class="lead-dots" aria-hidden="true"></span>
+      <span class="lead-meta">{{ p.topic_tier }}</span>
+      <span class="lead-badge">{{ p.difficulty }}</span>
+      <span class="lead-go">Open</span>
     </a>
   </li>
   {% endfor %}
@@ -32,16 +44,14 @@
     Showing {{ first_shown }}&ndash;{{ last_shown }} of {{ total }}
   </p>
   <div class="pager__controls">
-    {% if page_no > 1 %}
-      <a class="btn" rel="prev"
-         href="?page={{ page_no - 1 }}{% if filters.q %}&amp;q={{ filters.q }}{% endif %}{% if filters.topic %}&amp;topic={{ filters.topic }}{% endif %}{% if filters.difficulty %}&amp;difficulty={{ filters.difficulty }}{% endif %}">
+    {% if page_prev %}
+      <a class="btn" rel="prev" href="?page={{ page_prev }}{{ filter_qs }}">
         &larr; Previous
       </a>
     {% endif %}
     <span class="pager__page">Page {{ page_no }} of {{ page_count }}</span>
-    {% if page_no < page_count %}
-      <a class="btn" rel="next"
-         href="?page={{ page_no + 1 }}{% if filters.q %}&amp;q={{ filters.q }}{% endif %}{% if filters.topic %}&amp;topic={{ filters.topic }}{% endif %}{% if filters.difficulty %}&amp;difficulty={{ filters.difficulty }}{% endif %}">
+    {% if page_next %}
+      <a class="btn" rel="next" href="?page={{ page_next }}{{ filter_qs }}">
         Next &rarr;
       </a>
     {% endif %}
@@ -49,7 +59,9 @@
 </nav>
 {% endif %}
 {% else %}
-<div class="empty">
-  <p>No problems match those filters.</p>
+<div class="empty-state">
+  <p class="empty-title">No problems match those filters</p>
+  <p class="empty-text">Try a different search term, or clear the topic and difficulty filters to see the whole library.</p>
+  <p style="margin:12px 0 0"><a class="btn" href="/practice">Clear filters</a></p>
 </div>
 {% endif %}

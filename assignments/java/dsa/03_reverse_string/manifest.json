@@ -1,0 +1,18 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "java_dsa.lesson_03_reverse_string",
+  "title": "Reverse String",
+  "language": "java",
+  "track": "dsa",
+  "prerequisites": [
+    "java_dsa.lesson_02_two_sum_sorted"
+  ],
+  "entry_file": "ReverseString.java",
+  "test_command": "",
+  "concept_tags": [
+    "strings",
+    "two_pointers",
+    "arrays"
+  ],
+  "diagnostic_cases": []
+}

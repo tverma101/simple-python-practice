@@ -42,7 +42,7 @@ note that a sandbox escape must **not** be reported as a public issue.
 * A web browser. Nothing else — no npm, no bundler, no external services.
 
 Runtime dependencies are `pytest` and the standard library. The editor is
-CodeMirror 6, vendored under `static/vendor/cm/`.
+CodeMirror 6, vendored under `src/ducky/static/vendor/cm/`.
 
 ## Install
 
@@ -199,6 +199,6 @@ This project is built on the maintainer's own earlier work, all MIT licensed:
 * **`gpts-school-of-python`** — exercise content authored for this project
 
 **CodeMirror 6** (with its Lezer, `style-mod` and `w3c-keyname` dependencies) is
-vendored under `static/vendor/cm/` as unmodified ES modules, under its own MIT
+vendored under `src/ducky/static/vendor/cm/` as unmodified ES modules, under its own MIT
 licence, copyright Marijn Haverbeke and others. Each vendored bundle ships with
 its upstream `.LICENSE` file next to it.

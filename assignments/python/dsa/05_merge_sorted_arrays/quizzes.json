@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_05_merge_sorted_arrays",
+  "lesson_id": "python_dsa.lesson_05_merge_sorted_arrays",
+  "title": "Merge Sorted Arrays Quiz",
+  "description": "Check your understanding of merging two sorted lists with two pointers.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "When merging two sorted lists, at each step you take the smaller of which elements?",
+      "options": [
+        "The two largest remaining elements",
+        "The two front (smallest remaining) elements",
+        "The middle elements",
+        "Random elements"
+      ],
+      "correct": "The two front (smallest remaining) elements",
+      "explanation": "Both lists are sorted, so each front element is the smallest remaining in its list."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "Merging two sorted lists with two pointers takes linear time in the total number of elements.",
+      "correct": "true",
+      "explanation": "Each element is examined once, so merging is O(len(a) + len(b))."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def merge_sorted(a, b):\n    result = []\n    i = j = 0\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            result.append(a[i])\n            i += 1\n        else:\n            result.append(b[j])\n            j += 1\n    result.extend(a[i:])\n    result.extend(b[j:])\n    return result\n\nprint(merge_sorted([1, 3], [2, 4]))",
+      "correct": "[1, 2, 3, 4]",
+      "explanation": "Taking the smaller front each time interleaves the lists into sorted order."
+    }
+  ]
+}

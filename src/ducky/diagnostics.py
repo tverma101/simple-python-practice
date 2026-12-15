@@ -100,18 +100,23 @@ def classify_failure(
         return "compile_error"
 
     # ── Syntax / import errors ──────────────────────────
-    if "SyntaxError" in combined or "IndentationError" in combined:
+    # Matched against the error text first, not raw stdout: a program that
+    # prints the word "SyntaxError" while returning a wrong value is an
+    # incorrect_logic failure. Combined text is only the fallback when
+    # there is no error text at all.
+    syntax_text = error_str if error_str.strip() else combined
+    if "SyntaxError" in syntax_text or "IndentationError" in syntax_text:
         return "syntax_error"
 
-    if "AttributeError" in combined and "module " in combined and "has no attribute" in combined:
+    if "AttributeError" in syntax_text and "module " in syntax_text and "has no attribute" in syntax_text:
         return "function_not_found"
 
-    if "ImportError" in combined and "cannot import name" in combined:
+    if "ImportError" in syntax_text and "cannot import name" in syntax_text:
         # "ImportError: cannot import name 'X' from 'Y'" means the module
         # exists but a specific function/class is missing — a naming issue.
         return "function_not_found"
 
-    if "ModuleNotFoundError" in combined or "ImportError" in combined:
+    if "ModuleNotFoundError" in syntax_text or "ImportError" in syntax_text:
         return "import_error"
 
     if "EOFError" in combined:

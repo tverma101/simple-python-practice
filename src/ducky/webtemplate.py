@@ -63,13 +63,35 @@ FILTERS: dict[str, Any] = {
     "upper": lambda v: str(v).upper(),
     "title": lambda v: str(v).title(),
     "trim": lambda v: str(v).strip(),
-    "first": lambda v: (list(v)[0] if len(list(v)) else ""),
-    "last": lambda v: (list(v)[-1] if len(list(v)) else ""),
+    "first": lambda v: _first(v),
+    "last": lambda v: _last(v),
     "join": lambda v, sep=" ": sep.join(str(x) for x in v),
     "default": lambda v, other="": other if v in (None, "", [], {}) else v,
     "int": lambda v: int(v) if str(v).lstrip("-").isdigit() else 0,
     "abs": lambda v: abs(v) if isinstance(v, (int, float)) else v,
 }
+
+def _first(v: Any) -> Any:
+    """First element, or "" for None / non-iterable / empty (never raises)."""
+    if v is None:
+        return ""
+    try:
+        items = list(v)
+    except TypeError:
+        return ""
+    return items[0] if items else ""
+
+
+def _last(v: Any) -> Any:
+    """Last element, or "" for None / non-iterable / empty (never raises)."""
+    if v is None:
+        return ""
+    try:
+        items = list(v)
+    except TypeError:
+        return ""
+    return items[-1] if items else ""
+
 
 _COMPARATORS = {
     "==": lambda a, b: a == b,
@@ -319,7 +341,10 @@ def _render(nodes: list, context: dict[str, Any], *, name: str = "") -> str:
                 scoped[node.name] = item
                 out.append(_render(node.body, scoped, name=name))
         elif isinstance(node, _Include):
-            out.append(render(node.name, context, name=name))
+            # Rendered as a fragment: render() wraps in the base layout and
+            # already takes the template name positionally, so passing
+            # name= as well was a TypeError on every include.
+            out.append(render_fragment(_read(node.name), context, name=node.name))
     return "".join(out)
 
 

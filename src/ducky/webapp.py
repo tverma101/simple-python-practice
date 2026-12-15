@@ -57,7 +57,11 @@ __all__ = [
     "create_app",
 ]
 
-STATIC_ROOT = Path(__file__).resolve().parent.parent.parent / "static"
+#: Inside the package, so a pip-installed `ducky web` ships its assets.
+#: (It used to be three parents up -- the repo-root static/ -- which meant
+#: the installed wheel served nothing but 404s: the templates were not in
+#: package-data either.)
+STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
 #: Grading is the only expensive operation, so it is the only rate limited one.
 #: Generous enough that a student can iterate, tight enough that a loop cannot
@@ -69,6 +73,11 @@ DEFAULT_GRADE_LIMIT = (20, 60)
 #: lesson description with test cases is tens of KB. 2 MB is generous and stops a
 #: trivial memory-exhaustion vector on a machine that is also serving a LAN.
 MAX_BODY_BYTES = 2 * 1024 * 1024
+
+#: Server-side session lifetime, matching the cookie's Max-Age. The cookie
+#: expiring in the browser never stopped a replayed token working, because
+#: nothing on the server checked `created` -- sessions were forever.
+SESSION_MAX_AGE_SECONDS = 24 * 3600
 
 #: How long a grading request may take before the client is expected to have
 #: given up. The sandbox's own wallclock is shorter; this is the outer bound that
@@ -185,7 +194,11 @@ class Route:
 
     def match(self, path: str) -> dict[str, str] | None:
         found = self.regex.match(path)
-        return found.groupdict() if found else None
+        if not found:
+            return None
+        # Percent-decode captures: a slug built with encodeURIComponent on
+        # the client arrives as %20, not as the space it encodes.
+        return {key: urllib.parse.unquote(value) for key, value in found.groupdict().items()}
 
 
 class Router:
@@ -449,7 +462,15 @@ class WebApp:
 
     def session_for(self, token: str) -> dict[str, Any] | None:
         with self._session_lock:
-            return self._sessions.get(token)
+            session = self._sessions.get(token)
+            if session is None:
+                return None
+            created = session.get("created")
+            if created is not None and time.monotonic() - created > SESSION_MAX_AGE_SECONDS:
+                # Expired: evict so the table cannot grow without bound.
+                self._sessions.pop(token, None)
+                return None
+            return session
 
     def end_session(self, token: str) -> None:
         with self._session_lock:
@@ -499,6 +520,25 @@ class WebApp:
                 ),
             )
 
+        # Origin next, for the same reason: a page on another origin must not
+        # be able to drive a mutating request through the student's browser.
+        # SameSite=Strict already blunts this, but the check was documented
+        # here and never actually performed.
+        if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            cross_origin = request.header("sec-fetch-site") == "cross-site"
+            origin = request.header("origin")
+            if origin:
+                origin_host = urllib.parse.urlparse(origin).netloc
+                cross_origin = cross_origin or bool(
+                    origin_host and origin_host != request.header("host")
+                )
+            if cross_origin:
+                return Response.problem(
+                    HTTPStatus.FORBIDDEN,
+                    "Cross-origin request refused",
+                    detail="State-changing requests must come from this origin.",
+                )
+
         route, params, path_known = self.router.route(request.method, request.path)
         if route is None:
             if path_known:
@@ -507,7 +547,13 @@ class WebApp:
                     "Method not allowed",
                     detail=f"{request.path} accepts other methods.",
                 )
-            served = self.static.serve(request.path)
+            # Static files are read-only: only GET (and HEAD, dispatched as
+            # GET) may fetch them. POST/DELETE used to be served the file.
+            served = (
+                self.static.serve(request.path)
+                if request.method.upper() in ("GET", "HEAD")
+                else None
+            )
             if served is not None:
                 return served
             return Response.problem(HTTPStatus.NOT_FOUND, "Not found", detail=request.path)
@@ -619,7 +665,8 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                 return None
             return self.rfile.read(length) if length else b""
 
-        def _dispatch(self, method: str) -> None:
+        def _dispatch(self, method: str, *, is_head: bool = False) -> None:
+            self._head_only = is_head
             body = self._read_body()
             if body is None:
                 return
@@ -656,14 +703,17 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
             for key, value in response.headers.items():
                 self.send_header(key, value)
             self.end_headers()
-            if response.body:
+            # A HEAD response keeps the Content-Length a GET would send but
+            # carries no body; writing one desynchronises every later
+            # response on a keep-alive connection.
+            if response.body and not getattr(self, "_head_only", False):
                 self.wfile.write(response.body)
 
         def do_GET(self) -> None:  # noqa: N802
             self._dispatch("GET")
 
         def do_HEAD(self) -> None:  # noqa: N802
-            self._dispatch("GET")
+            self._dispatch("GET", is_head=True)
 
         def do_POST(self) -> None:  # noqa: N802
             self._dispatch("POST")

@@ -794,11 +794,15 @@ for case in cases:
         # module-level counter, cache, or singleton.
         importlib.invalidate_caches()
         sys.modules.pop(module_name, None)
-        module = importlib.import_module(module_name)
-        fn = getattr(module, case["function_name"])
-        args = case.get("args", [])
-        kwargs = case.get("kwargs", {})
+        # The import runs under the same redirect as the call: stdout printed
+        # at import time is student output for this case, not probe output.
+        # Leaving it unredirected let a module forge a passing payload by
+        # printing the sentinel block itself (audit repro).
         with contextlib.redirect_stdout(out):
+            module = importlib.import_module(module_name)
+            fn = getattr(module, case["function_name"])
+            args = case.get("args", [])
+            kwargs = case.get("kwargs", {})
             result = fn(*args, **kwargs)
         try:
             json.dumps(result, allow_nan=False)
@@ -848,27 +852,68 @@ print("DUCKY_PROBE_END")
             max_output_bytes=policy.max_output_bytes,
         )
     except subprocess.TimeoutExpired:
-        return [
-            {
-                "name": case.get("name", "diagnostic case"),
-                "function_name": case.get("function_name", ""),
-                "expected": case.get("expected"),
-                "actual": None,
-                "actual_type": "NoneType",
-                "actual_jsonable": True,
-                "stdout": "",
-                "error": f"DuckyTimeoutError: diagnostic case exceeded {timeout_seconds} seconds; check for an infinite loop or a very slow operation.",
-            }
-            for case in valid_cases
-        ]
+        return _probe_failure_records(
+            valid_cases,
+            f"DuckyTimeoutError: diagnostic case exceeded {policy.wall_seconds} seconds; check for an infinite loop or a very slow operation.",
+        )
     text = probe_stdout
-    if "DUCKY_PROBE_START" not in text:
-        return []
-    payload = text.split("DUCKY_PROBE_START", 1)[1].split("DUCKY_PROBE_END", 1)[0].strip()
+    records = _parse_probe_payload(text, valid_cases)
+    if records is not None:
+        return records
+    # The probe process died (CPU limit, output overflow, hard exit) or its
+    # payload did not validate. Returning [] here used to be read by the
+    # caller as "no diagnostic cases", which turned a dead probe into a
+    # silent pass on smoke-only packs (audit repro). Fail every case loudly
+    # instead, the same way the TimeoutExpired branch above already did.
+    detail = (_probe_stderr or "").strip()[-800:] or text.strip()[-800:]
+    message = (
+        f"RuntimeError: the diagnostic probe stopped before reporting results (exit code {_probe_returncode}). "
+        "This usually means the code ran too long, used too much output, or exited the process."
+    )
+    if detail:
+        message = f"{message}\n{detail}"
+    return _probe_failure_records(valid_cases, message)
+
+
+def _probe_failure_records(valid_cases: list[dict[str, Any]], error: str) -> list[dict[str, Any]]:
+    """One failed probe record per diagnostic case, with ``error`` attached."""
+    return [
+        {
+            "name": case.get("name", "diagnostic case"),
+            "function_name": case.get("function_name", ""),
+            "expected": case.get("expected"),
+            "actual": None,
+            "actual_type": "NoneType",
+            "actual_jsonable": True,
+            "stdout": "",
+            "error": error,
+        }
+        for case in valid_cases
+    ]
+
+
+def _parse_probe_payload(text: str, valid_cases: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Extract and validate the probe's JSON payload from its stdout.
+
+    The *last* sentinel block wins: student code may print a fake block at
+    import time, but the probe's own block is printed after every case ran.
+    The record count and names must match the cases that were sent, so a
+    forged or truncated payload cannot masquerade as results.
+    """
+    if "DUCKY_PROBE_START" not in text or "DUCKY_PROBE_END" not in text:
+        return None
+    payload = text.rsplit("DUCKY_PROBE_START", 1)[1].split("DUCKY_PROBE_END", 1)[0].strip()
     try:
-        return json.loads(payload)
+        parsed = json.loads(payload)
     except json.JSONDecodeError:
-        return []
+        return None
+    if not isinstance(parsed, list) or len(parsed) != len(valid_cases):
+        return None
+    expected_names = [str(case.get("name", case.get("function_name", ""))) for case in valid_cases]
+    actual_names = [str(record.get("name", "")) if isinstance(record, dict) else "" for record in parsed]
+    if actual_names != expected_names:
+        return None
+    return parsed
 
 
 def policy_for_timeout(timeout_seconds: int) -> SandboxPolicy:
@@ -1268,7 +1313,17 @@ def run_pack(
                     name="student submission",
                     message=f"Could not stage student submission: {exc}",
                 )
-        code_text = entry_path.read_text(encoding="utf-8") if entry_path.exists() else ""
+        try:
+            code_text = entry_path.read_text(encoding="utf-8") if entry_path.exists() else ""
+        except (OSError, UnicodeError) as exc:
+            # A starter that is not valid UTF-8 text is a broken pack, and a
+            # broken pack earns the usual setup-failure report — not a crash
+            # that escapes run_pack entirely.
+            return _setup_failure_report(
+                manifest,
+                name="entry file",
+                message=f"Could not read the entry file as UTF-8 text: {exc}",
+            )
         code_redacted = redact_text(code_text, strip_comments=True)
 
         # ── Java packs take the Java grading path ───────────────────────
@@ -1344,7 +1399,7 @@ def run_pack(
         duration = time.perf_counter() - start
 
         pytest_summary = _parse_pytest_junit(junit_xml_path)
-        probe_records = _run_diagnostic_probe(work_dir, manifest, timeout_seconds)
+        probe_records = _run_diagnostic_probe(work_dir, manifest, timeout_seconds, policy=policy)
         test_snapshot_after = _snapshot_test_tree(work_dir / "tests")
         failures: list[TestFailure] = []
 
@@ -1666,7 +1721,14 @@ def run_from_dir(
                                   error=f"No .py or .java entry file in {work_dir}")],
         )
 
-    code_text = entry_path.read_text(encoding="utf-8") if entry_path else ""
+    try:
+        code_text = entry_path.read_text(encoding="utf-8") if entry_path else ""
+    except (OSError, UnicodeError) as exc:
+        return _setup_failure_report(
+            _virtual_manifest_for_dir(work_dir),
+            name="entry file",
+            message=f"Could not read the entry file as UTF-8 text: {exc}",
+        )
     code_redacted = redact_text(code_text, strip_comments=True)
 
     # ── Java lessons in a plain directory take the Java path ───────────
@@ -1693,6 +1755,26 @@ def run_from_dir(
 
     # ── Sandbox layer 1: static AST allowlist ──────────────────────
     if enforce_ast:
+        # Check every top-level student module, not only the entry file:
+        # pytest imports whatever the tests import, so an unchecked helper
+        # file was a complete bypass (a harmless a_helper.py alphabetically
+        # shielding an os-importing main.py). tests/ is teacher code.
+        for candidate in sorted(work_dir.glob("*.py")):
+            try:
+                candidate_text = candidate.read_text(encoding="utf-8", errors="replace")
+                check_student_code(candidate_text, policy=policy)
+            except SandboxViolation as violation:
+                return _sandbox_violation_report(
+                    _virtual_manifest_for_dir(work_dir),
+                    violation,
+                    redact_text(candidate_text, strip_comments=True),
+                )
+            except SyntaxError:
+                # Unparseable code is the student's to fix; pytest reports it
+                # better than a policy message. Only violations stop here.
+                continue
+            except OSError:
+                continue
         try:
             check_student_code(code_text, policy=policy)
         except SandboxViolation as violation:

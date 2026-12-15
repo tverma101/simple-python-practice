@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_04_balanced_parentheses",
+  "lesson_id": "python_dsa.lesson_04_balanced_parentheses",
+  "title": "Balanced Parentheses Quiz",
+  "description": "Check your understanding of using a stack to match brackets.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "Which data structure fits bracket matching best?",
+      "options": [
+        "A queue (FIFO)",
+        "A stack (LIFO)",
+        "A set",
+        "A sorted list"
+      ],
+      "correct": "A stack (LIFO)",
+      "explanation": "The most recently opened bracket must be closed first, which is exactly stack order."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "The string '([)]' is balanced because every bracket has a matching partner somewhere in the string.",
+      "correct": "false",
+      "explanation": "Partners must also nest correctly; '([)]' closes brackets in the wrong order."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def is_balanced(s):\n    pairs = {')': '(', ']': '[', '}': '{'}\n    stack = []\n    for ch in s:\n        if ch in '([{':\n            stack.append(ch)\n        elif ch in ')]}':\n            if not stack or stack.pop() != pairs[ch]:\n                return False\n    return len(stack) == 0\n\nprint(is_balanced('a(b[c]d)e'))",
+      "correct": "True",
+      "explanation": "Ignoring letters, the brackets ( [ ] ) nest correctly, so the result is True."
+    }
+  ]
+}

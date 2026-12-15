@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_06_linked_list_reverse",
+  "lesson_id": "python_dsa.lesson_06_linked_list_reverse",
+  "title": "Reverse Linked List Quiz",
+  "description": "Check your understanding of reversing a linked list by rewiring pointers.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "Why must you save curr.next before changing curr.next = prev?",
+      "options": [
+        "To count the nodes",
+        "Otherwise the rest of the list is lost",
+        "To sort the values",
+        "To avoid a local variable"
+      ],
+      "correct": "Otherwise the rest of the list is lost",
+      "explanation": "Once curr.next is overwritten, the only path to the remaining nodes is gone unless saved first."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "After reversing, the new head is the node that used to be the head.",
+      "correct": "false",
+      "explanation": "The old tail becomes the new head; the old head becomes the tail with next = None."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def rev(n):\n    prev = 0\n    while n > 0:\n        prev = prev * 10 + n % 10\n        n //= 10\n    return prev\n\nprint(rev(123))",
+      "correct": "321",
+      "explanation": "Digits are peeled off and rebuilt in reverse order: 3, then 32, then 321."
+    }
+  ]
+}

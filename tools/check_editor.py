@@ -362,10 +362,10 @@ def main() -> int:
     # /p/{slug} and a relative specifier resolves to /p/vendor/... and fails
     # silently), and serving the vendor tree at the root made every specifier a
     # 404 while the test still passed a naive URL check.
-    shutil.copytree(REPO / "static", workdir / "static",
+    shutil.copytree(REPO / "src" / "ducky" / "static", workdir / "static",
                     ignore=shutil.ignore_patterns("*.LICENSE"))
 
-    importmap = (REPO / "static" / "vendor" / "cm" / "importmap.json").read_text(
+    importmap = (REPO / "src" / "ducky" / "static" / "vendor" / "cm" / "importmap.json").read_text(
         encoding="utf-8"
     )
     Handler.page = PAGE_TEMPLATE.replace("__IMPORTMAP__", importmap.strip())

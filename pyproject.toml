@@ -33,7 +33,13 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-ducky = ["data/quizzes/*.json"]
+ducky = [
+    "data/quizzes/*.json",
+    "templates/*.html",
+    "static/css/*.css",
+    "static/js/*.js",
+    "static/vendor/cm/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

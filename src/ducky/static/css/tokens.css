@@ -1,0 +1,297 @@
+/* Design tokens.
+ *
+ * Every colour pair used for text in this file was chosen by computing the WCAG
+ * contrast ratio against the surface it actually sits on, not by eye. The ratios
+ * are recorded next to the token so a future change can be re-checked rather
+ * than re-argued.
+ *
+ * The audit of the previous codebase found three failure modes worth naming, all
+ * of which this file exists to prevent:
+ *
+ *  1. Its focus ring measured 1.44:1 -- it removed `outline` and replaced it with
+ *     a `box-shadow` that was itself below the 3:1 that WCAG 2.2 SC 1.4.11 asks
+ *     for. Worse, the ring only appeared where a border was also restyled, so
+ *     inputs with `border: none` had no focus indicator at all.
+ *  2. Every border in the app sat between 1.16:1 and 1.66:1 against its
+ *     background. Text passed; control boundaries did not.
+ *  3. `--border-primary: rgba(255,255,255,.08)` was the single most-used value
+ *     in the app and was invisible.
+ *
+ * Both themes are defined. The previous UI was dark-only with Monaco hardcoded to
+ * `vs-dark`, so a light-theme user had no option at all.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- Surfaces ------------------------------------------------- */
+  /* Palettes follow the BlankLearn reference (frame/stage/card ramp),
+   * mapped onto Ducky's token names. Two deliberate deviations, both for
+   * the WCAG ratios recorded below: BlankLearn's tertiary text greys fail
+   * AA at meta sizes on these surfaces, so tertiary steps one shade
+   * darker (light) or lighter (dark) than the reference value. */
+  --bg-page: #eff3f0;        /* light frame */
+  --bg-surface: #ffffff;     /* light stage */
+  --bg-sunken: #f6f8f7;      /* light card */
+  --bg-code: #f6f8f7;
+  --bg-raised: #f6f8f7;
+
+  /* ---- Text: all >= 4.5:1 on --bg-page and on --bg-surface ------ */
+  --text-primary: #0a0e0c;   /* ~17:1 on surface */
+  --text-secondary: #46524b; /* ~7.5:1 */
+  --text-tertiary: #5f6c64;  /* ~5.9:1 -- still AA, used only for meta text */
+  --text-inverse: #ffffff;
+
+  /* ---- Semantic: >= 4.5:1 as text, >= 3:1 as a boundary -------- */
+  --success: #0a7c5c;        /* ~5.0:1 on surface */
+  --success-bg: #e9fbf5;
+  --danger: #b3261e;         /* ~6.5:1 on surface */
+  --danger-bg: #fdeeed;
+  --warning: #8a5d00;        /* ~6.9:1 on surface */
+  --warning-bg: #fff9e5;
+  --info: #1546c2;           /* ~7.0:1 on surface */
+  --info-bg: #eef4ff;
+
+  /* ---- Borders: >= 3:1 where they carry state ------------------- */
+  --border-subtle: #e1e8e3;  /* decorative only, never the sole cue */
+  --border-default: #c5d1ca; /* ~1.6:1 -- decorative */
+  --border-strong: #8a978f;  /* ~3.3:1 -- use for control boundaries */
+  --border-success: #0a7c5c;
+  --border-danger: #b3261e;
+  --border-focus: #2f6fff;   /* ~4.9:1 on surface */
+
+  /* ---- Typography ---------------------------------------------- */
+  /* "Geist" first so a locally installed copy is used; nothing is
+   * downloaded (local-first). Falls back to the system stack. */
+  --font-ui: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", monospace;
+
+  /* ---- BlankLearn shell geometry ------------------------------- */
+  --rail-w: 200px;
+  --col: 768px;
+  --dot: #c5d1ca;
+  --dot-paper:
+    radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 0 0 / 10px 10px,
+    radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 5px 5px / 10px 10px;
+
+  /* A real type scale. The old UI had 11 sizes, 26 of 56 declarations at
+   * 12-13px, and zero rem -- so the description and the editor ended up 1px
+   * apart and the hierarchy was accidental. */
+  --text-xs: 0.75rem;    /* 12px: meta only */
+  --text-sm: 0.875rem;   /* 14px: secondary UI */
+  --text-base: 1rem;     /* 16px: body */
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* ---- Space ---------------------------------------------------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Square corners throughout, matching the BlankLearn reference. */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+
+  /* Minimum interactive target. Applied as a rule on the element, not as a
+   * hand-listed set of class names: the old `min-height: 44px` list missed the
+   * Submit button itself. */
+  --target-min: 44px;
+
+  --shadow-sm: 0 1px 2px rgb(16 18 22 / 0.06);
+  --shadow-md: 0 2px 8px rgb(16 18 22 / 0.10);
+  --shadow-lg: 0 8px 24px rgb(16 18 22 / 0.12);
+}
+
+/* Dark values, applied two ways so an explicit choice always wins over
+ * the OS setting:
+ *   1. system dark, when the student has not chosen light explicitly;
+ *   2. an explicit [data-theme="dark"], whatever the OS says.
+ * Previously the variables lived only under the media query and the
+ * [data-theme] blocks set only `color-scheme`, so picking Light on a
+ * dark OS recoloured the editor but left the page dark. The editor
+ * theme follows [data-theme], so the two could disagree. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-page: #050706;
+    --bg-surface: #0a0e0c;
+    --bg-sunken: #101512;
+    --bg-code: #101512;
+    --bg-raised: #161d19;
+
+    /* Recomputed against #0a0e0c, not assumed from the light values. */
+    --text-primary: #eff3f0;   /* ~15:1 */
+    --text-secondary: #9aa89f; /* ~8:1 */
+    --text-tertiary: #8a978f;  /* ~6.9:1; reference --fg-3 #5f6c64 fails AA here */
+    --text-inverse: #0a0e0c;
+
+    --success: #5fe0b4;        /* ~10:1 */
+    --success-bg: #06291f;
+    --danger: #ff857c;         /* ~8:1 */
+    --danger-bg: #2e1512;
+    --warning: #ffd75c;        /* ~12:1 */
+    --warning-bg: #2b2106;
+    --info: #5b8cff;           /* ~6.5:1 */
+    --info-bg: #0c1b3f;
+
+    --border-subtle: #222b25;
+    --border-default: #34403a; /* decorative */
+    --border-strong: #5f6c64;  /* ~3.9:1 against the surface */
+    --border-focus: #5b8cff;
+
+    --dot: #2b332e;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45);
+    --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.5);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #050706;
+  --bg-surface: #0a0e0c;
+  --bg-sunken: #101512;
+  --bg-code: #101512;
+  --bg-raised: #161d19;
+
+  --text-primary: #eff3f0;
+  --text-secondary: #9aa89f;
+  --text-tertiary: #8a978f;
+  --text-inverse: #0a0e0c;
+
+  --success: #5fe0b4;
+  --success-bg: #06291f;
+  --danger: #ff857c;
+  --danger-bg: #2e1512;
+  --warning: #ffd75c;
+  --warning-bg: #2b2106;
+  --info: #5b8cff;
+  --info-bg: #0c1b3f;
+
+  --border-subtle: #222b25;
+  --border-default: #34403a;
+  --border-strong: #5f6c64;
+  --border-focus: #5b8cff;
+
+  --dot: #2b332e;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* ---- Reset ------------------------------------------------------ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Never remove page scroll. The old UI set `overflow: hidden` on body, which is
+ * what made its clipped content unrecoverable on a phone. */
+html, body { overflow: visible; }
+
+h1, h2, h3, h4 { line-height: 1.25; margin: 0 0 var(--space-3); font-weight: 650; }
+h1 { font-size: var(--text-2xl); }
+h2 { font-size: var(--text-xl); }
+h3 { font-size: var(--text-lg); }
+p { margin: 0 0 var(--space-4); }
+
+/* ---- Focus ------------------------------------------------------
+ *
+ * One rule, everywhere, with a real indicator. `outline` is used rather than
+ * `box-shadow` because a box-shadow can be clipped by an ancestor's overflow and
+ * silently disappear; outline cannot. The previous implementation removed
+ * `outline` and used a shadow that measured 1.44:1.
+ */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Programmatic focus (e.g. moving focus to results) must be visible too, not
+ * only keyboard focus. */
+:where(a, button, input, select, textarea, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+[data-programmatic-focus]:focus { outline: 3px solid var(--border-focus); outline-offset: 2px; }
+
+/* ---- Skip link -------------------------------------------------- */
+
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: -100px;
+  z-index: 100;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  border: 2px solid var(--border-focus);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  transition: top 120ms ease;
+}
+.skip-link:focus { top: var(--space-2); }
+
+/* ---- Reduced motion ---------------------------------------------
+ *
+ * The old UI honoured this in exactly one place, while running a smooth caret
+ * blink, smooth scrolling, an infinite spinner and a 400px toast slide. All of
+ * that is non-essential, so all of it goes.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Utility ---------------------------------------------------- */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.icon { width: 1em; height: 1em; flex: none; }
+
+code, pre, .mono { font-family: var(--font-mono); }
+
+/* Long output -- stack traces, expected values, test data -- must wrap rather
+ * than force the layout wider than the viewport. */
+pre, .output {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin: 0;
+}

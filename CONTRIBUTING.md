@@ -59,7 +59,7 @@ python tools/check_editor.py
 
 It drives Chrome (or Chromium) and asserts on rendered DOM, not on console
 output. It exists because CodeMirror 6 fails *silently*: a bare import specifier
-missing from `static/vendor/cm/importmap.json` yields a dead editor with no error
+missing from `src/ducky/static/vendor/cm/importmap.json` yields a dead editor with no error
 of any kind, which looks correct in a screenshot. If Chrome is not installed the
 check cannot run; say so in the pull request rather than claiming it passed.
 
@@ -91,7 +91,7 @@ a job that validates every bundled quiz against the schema.
 | `src/ducky/contentstore.py` | Read-only store, and the SQLite authorizer that denies the answer key |
 | `tools/build_content.py` | Builds the `content.db` the server serves |
 | `tools/check_editor.py` | The browser check |
-| `static/vendor/cm/` | Vendored CodeMirror 6 — do not edit, do not reformat |
+| `src/ducky/static/vendor/cm/` | Vendored CodeMirror 6 — do not edit, do not reformat |
 
 ## House rules
 
@@ -104,7 +104,7 @@ a job that validates every bundled quiz against the schema.
   failure there, not as a new hole.
 * **A fix for a defect comes with the test that would have caught it**, written
   to the fail-first standard above.
-* **Do not edit `static/vendor/cm/`.** It is unmodified upstream CodeMirror 6.
+* **Do not edit `src/ducky/static/vendor/cm/`.** It is unmodified upstream CodeMirror 6.
   Update it by replacing the bundles and their `.LICENSE` files together.
 * **Keep runtime dependencies at zero beyond `pytest`.** No web framework, no
   bundler, no remote assets. The server is stdlib and the editor is vendored on

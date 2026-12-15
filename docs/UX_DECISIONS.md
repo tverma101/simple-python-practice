@@ -50,7 +50,7 @@ CodeMirror needs no worker, so it has no `file://` restriction and no silent
 failure mode when a language file 404s (Monaco rendered Python entirely
 uncoloured, with no error, when its tokenizer failed to load).
 
-**Vendored files** — `static/vendor/cm/`, each a single pre-bundled
+**Vendored files** — `src/ducky/static/vendor/cm/`, each a single pre-bundled
 `dist/index.js`, loaded through an import map so no bundler is needed:
 
 ```

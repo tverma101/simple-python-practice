@@ -133,6 +133,14 @@ class RunLog:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def latest_by_slug(self, student_token: str, *, limit: int = 1000) -> dict[str, dict[str, Any]]:
+        """The most recent run per problem for one student (progress rings)."""
+        latest: dict[str, dict[str, Any]] = {}
+        for row in self.for_student(student_token, limit=limit):
+            # for_student is newest first, so the first sighting wins.
+            latest.setdefault(row["slug"], row)
+        return latest
+
     def attempts_on(self, slug: str, *, limit: int = 200) -> int:
         with self._lock:
             row = self._conn.execute(

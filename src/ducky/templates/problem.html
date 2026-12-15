@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ problem.title }} · Simple Python Practice</title>
+<!-- Pre-paint theme, same contract as base.html: an explicit stored
+     choice applies before first paint; System leaves the attribute off. -->
+<script>
+  try {
+    var storedTheme = localStorage.getItem('ducky-theme');
+    if (storedTheme === 'light' || storedTheme === 'dark') {
+      document.documentElement.dataset.theme = storedTheme;
+    }
+  } catch (e) { /* private mode: fall back to the OS setting */ }
+</script>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/workspace.css">
 <!-- Inlined, not <script src>. An external import map is fetched
@@ -20,8 +30,10 @@
     "@codemirror/search": "/static/vendor/cm/search.js",
     "@codemirror/autocomplete": "/static/vendor/cm/autocomplete.js",
     "@codemirror/lang-python": "/static/vendor/cm/lang-python.js",
+    "@codemirror/lang-java": "/static/vendor/cm/lang-java.js",
     "@codemirror/theme-one-dark": "/static/vendor/cm/theme-one-dark.js",
     "@lezer/python": "/static/vendor/cm/python.js",
+    "@lezer/java": "/static/vendor/cm/java.js",
     "@lezer/common": "/static/vendor/cm/common.js",
     "@lezer/lr": "/static/vendor/cm/lr.js",
     "@lezer/highlight": "/static/vendor/cm/highlight.js",
@@ -33,7 +45,7 @@
 }
 </script>
 </head>
-<body data-slug="{{ problem.slug }}" data-starter="{{ problem.starter_code }}">
+<body data-slug="{{ problem.slug }}" data-starter="{{ problem.starter_code }}" data-language="{{ problem.language }}">
 <a class="skip-link" href="#main">Skip to the editor</a>
 <main id="main" class="workspace">
 

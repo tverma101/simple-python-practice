@@ -1,0 +1,36 @@
+{
+  "quiz_id": "quiz.python_dsa.lesson_01_binary_search",
+  "lesson_id": "python_dsa.lesson_01_binary_search",
+  "title": "Binary Search Quiz",
+  "description": "Check your understanding of binary search on sorted data.",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multiple_choice",
+      "prompt": "What is the worst-case time complexity of binary search on n elements?",
+      "options": [
+        "O(n)",
+        "O(log n)",
+        "O(n log n)",
+        "O(1)"
+      ],
+      "correct": "O(log n)",
+      "explanation": "Each comparison halves the range, so at most about log2(n) steps are needed."
+    },
+    {
+      "id": "q2",
+      "type": "true_false",
+      "prompt": "Binary search still works correctly if the input list is not sorted.",
+      "correct": "false",
+      "explanation": "Binary search discards half the range based on ordering, so unsorted input breaks it."
+    },
+    {
+      "id": "q3",
+      "type": "predict_output",
+      "prompt": "What is printed by this code?",
+      "code": "def binary_search(arr, t):\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == t:\n            return mid\n        elif arr[mid] < t:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n\nprint(binary_search([1, 3, 5, 7, 9], 7))",
+      "correct": "3",
+      "explanation": "The middle of [1, 3, 5, 7, 9] is 5, then the right half [7, 9] gives index 3."
+    }
+  ]
+}
