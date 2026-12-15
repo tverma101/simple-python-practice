@@ -1,44 +1,14 @@
-# Binary Search
+binary_search(arr, target) returns the index of target in sorted arr, or -1 if absent.
 
-## Goal
+1. Set `lo = 0` and `hi = len(arr) - 1` (both bounds inclusive).
+2. While `lo <= hi`, set `mid = (lo + hi) // 2`.
+3. If `arr[mid] == target`, return `mid`.
+4. If `arr[mid] < target`, set `lo = mid + 1`.
+5. Otherwise set `hi = mid - 1`.
+6. Return `-1` when `lo > hi`.
 
-Find a value in a **sorted** list by repeatedly halving the search range.
+Example: `binary_search([1, 3, 5, 7, 9], 7)` — mid 2 is 5 < 7, so `lo = 3`; mid 3 is 7, return `3`. `binary_search([1, 3, 5, 7, 9], 4)` returns `-1`.
 
-## Signature
+Trap: using `lo = mid` or `hi = mid` never shrinks the range and loops forever — always step past `mid`. The list must be sorted; with duplicates, any matching index is fine.
 
-```python
-def binary_search(arr, target):
-```
-
-## Examples
-
-- `binary_search([1, 3, 5, 7, 9], 5)` returns `2`
-- `binary_search([1, 3, 5, 7, 9], 4)` returns `-1` (not present)
-- `binary_search([], 5)` returns `-1`
-
-## Constraints
-
-- `arr` is sorted in ascending order. You may rely on this.
-- Return the index of `target`, or `-1` if it is not in `arr`.
-- If `target` appears more than once, returning any matching index is fine.
-- Do not use `list.index()` or linear scan shortcuts: keep two bounds and halve the range each step.
-
-## Hints
-
-- Keep `lo` and `hi` as the inclusive bounds of the range still being searched.
-- Look at the middle element each round, then discard the half that cannot contain `target`.
-- Stop when the range is empty (`lo > hi`); the value is not present.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
-
-Or directly with pytest:
-
-```bash
-python -m pytest tests/
-```
+Run: `ducky test` (or `python -m pytest tests/`).

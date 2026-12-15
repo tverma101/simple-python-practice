@@ -1,37 +1,15 @@
-# Sorting Basics
+Implement `public static int[] SortingBasics.bubbleSort(int[] arr)` returning a new ascending `int[]` sorted by bubble sort.
 
-## Goal
+Do not use `Arrays.sort`. Handle empty, single-element, duplicate, and negative values.
 
-Sort numbers into ascending order with **bubble sort**: repeatedly swap neighboring out-of-order pairs so the largest values "bubble up" to the end.
+1. Copy `arr` with `java.util.Arrays.copyOf(arr, arr.length)`; work only on the copy.
+2. For each pass, compare adjacent pairs in the copy.
+3. Swap a pair when the left value is greater than the right value.
+4. Shorten each next pass by one, since the largest remaining value has bubbled to the end.
+5. Return the copy.
 
-## Signature
+Example: `bubbleSort(new int[]{5, 2, 9, 1, 7})` returns `{1, 2, 5, 7, 9}`.
 
-```java
-public static int[] bubbleSort(int[] arr)
-```
+Trap: sorting `arr` itself fails the not-modified test — the test checks `arr` is unchanged and the result is a different array.
 
-## Examples
-
-- `bubbleSort(new int[]{5, 2, 9, 1, 7})` returns `{1, 2, 5, 7, 9}`
-- `bubbleSort(new int[]{3, 2, 1})` returns `{1, 2, 3}`
-- `bubbleSort(new int[]{})` returns `{}`
-
-## Constraints
-
-- Return a **new** array; do not modify `arr`.
-- Do not use `Arrays.sort` — write the nested loops yourself.
-- Handle empty and single-element arrays, duplicates, and negative numbers.
-
-## Hints
-
-- Work on a copy: `java.util.Arrays.copyOf(arr, arr.length)`.
-- Each pass compares adjacent pairs and swaps them when they are out of order.
-- After each pass the largest remaining value is in place, so the next pass can stop one element earlier.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Run: `ducky test`

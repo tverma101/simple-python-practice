@@ -1,43 +1,13 @@
-# Merge Sorted Arrays
+`merge_sorted(a, b)` — return a **new** ascending list merging sorted `a` and `b`. Do not modify `a` or `b`.
 
-## Goal
+Both inputs are sorted ascending and may be empty.
 
-Merge two **sorted** lists into one new sorted list, like the merge step of merge sort.
+1. Start with `i = j = 0` and `result = []`.
+2. While both lists have elements left, append the smaller of `a[i]` and `b[j]`.
+3. Advance only the index you took from.
+4. When one list runs out, append the rest of the other list (`result.extend(a[i:])` or `result.extend(b[j:])`).
+5. Return `result`.
 
-## Signature
+Example: `merge_sorted([1, 3, 5], [2, 4, 6])` returns `[1, 2, 3, 4, 5, 6]`.
 
-```python
-def merge_sorted(a, b):
-```
-
-## Examples
-
-- `merge_sorted([1, 3, 5], [2, 4, 6])` returns `[1, 2, 3, 4, 5, 6]`
-- `merge_sorted([1, 2], [])` returns `[1, 2]`
-- `merge_sorted([-5, 0, 5], [-1, 1])` returns `[-5, -1, 0, 1, 5]`
-
-## Constraints
-
-- Both `a` and `b` are sorted in ascending order. You may rely on this.
-- Return a **new** list; do not modify `a` or `b`.
-- Either input may be empty.
-- Walk both lists with two indices, always taking the smaller front element.
-
-## Hints
-
-- Keep one index per list. Compare the two front elements and take the smaller.
-- When one list runs out, append whatever remains of the other list.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
-
-Or directly with pytest:
-
-```bash
-python -m pytest tests/
-```
+Trap: forgetting step 4 drops the leftover tail of the longer list.

@@ -1,38 +1,16 @@
-# BFS on a Grid
+Implement `public static int BfsGrid.shortestPath(String[] grid, int sr, int sc, int tr, int tc)` returning the fewest moves from start to target, or `-1`.
 
-## Goal
+`grid` rows have equal length; `'#'` is a wall, any other char is open. Coordinates are 0-based `(row, col)`; moves are up/down/left/right only.
 
-Find the **shortest path** (fewest moves) between two cells of a grid using breadth-first search (BFS).
+1. Return `-1` if `grid` is empty, either position is out of bounds, or either is on `'#'`.
+2. Return `0` if start equals target.
+3. Enqueue `(sr, sc, 0)` and mark the start cell visited.
+4. Poll a cell; try its four neighbours, skipping out-of-bounds, wall, and visited cells.
+5. If a neighbour is the target, return its distance + 1; otherwise mark it visited when enqueueing it with distance + 1.
+6. Return `-1` when the queue empties.
 
-## Signature
+Example: on an open 3x3 grid of `"..."` rows, `shortestPath(grid, 0, 0, 2, 2)` returns `4`.
 
-```java
-public static int shortestPath(String[] grid, int sr, int sc, int tr, int tc)
-```
+Trap: returning `0` for start equals target before step 1 wrongly accepts an empty grid or a walled start.
 
-## Examples
-
-- On an open 3x3 grid, `shortestPath(grid, 0, 0, 2, 2)` returns `4`
-- If start equals target, the answer is `0`
-- If the target is walled off, the answer is `-1`
-
-## Constraints
-
-- `grid` is an array of equal-length strings. `'#'` is a wall; any other character is open floor.
-- Coordinates are 0-based `(row, col)`. Moves are up/down/left/right (no diagonals).
-- Return the number of moves, `0` when start equals target, and `-1` when the target is unreachable or either position is out of bounds or on a wall.
-- BFS explores in order of increasing distance, so the first time you reach the target you have the shortest path. Mark cells visited when you enqueue them.
-
-## Hints
-
-- Use a queue holding `(row, col, distance)` triples.
-- Visit neighbors in the four directions; skip walls, out-of-bounds cells, and visited cells.
-- If the queue empties without reaching the target, return `-1`.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Run: `ducky test`

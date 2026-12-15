@@ -1,7 +1,6 @@
 public class BfsGrid {
-    // grid: rows of equal length. '#' is a wall; any other char is open.
-    // Return the fewest moves (up/down/left/right) from (sr, sc) to (tr, tc),
-    // or -1 if unreachable / invalid.
+    // '#' is a wall; any other char is open. Return fewest moves, 0 if start==target, else -1 if invalid/unreachable.
+    // Trap: validate empty/out-of-bounds/wall before returning 0 for start==target.
     public static int shortestPath(String[] grid, int sr, int sc, int tr, int tc) {
         return -1;
     }

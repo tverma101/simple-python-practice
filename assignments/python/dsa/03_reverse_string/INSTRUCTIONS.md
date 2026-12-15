@@ -1,43 +1,13 @@
-# Reverse String
+reverse_string(s) returns s with its characters in reverse order, as a new string. Do not print anything.
 
-## Goal
+1. Convert to a list: `chars = list(s)`.
+2. Set `left = 0` and `right = len(chars) - 1`.
+3. While `left < right`, swap `chars[left]` and `chars[right]`.
+4. Do `left += 1` and `right -= 1`.
+5. Return `"".join(chars)`.
 
-Return a string with its characters in reverse order.
+Example: `reverse_string("hello")` — swap h/o gives "oellh", swap e/l gives "olleh", pointers meet, return `"olleh"`. `reverse_string("")` returns `""`.
 
-## Signature
+Trap: trying `s[0] = "x"` — Python strings are immutable, so swap in a list instead. Swapping past the middle reverses the string a second time.
 
-```python
-def reverse_string(s):
-```
-
-## Examples
-
-- `reverse_string("hello")` returns `"olleh"`
-- `reverse_string("")` returns `""`
-- `reverse_string("racecar")` returns `"racecar"`
-
-## Constraints
-
-- `s` is a string; return a new string. Do not print anything.
-- Handle the empty string and single-character strings.
-- Strings are immutable in Python: build a list of characters if you need to swap positions.
-
-## Hints
-
-- Two pointers work well: swap the ends, then step both inward.
-- Stop when the pointers meet in the middle.
-- Join the characters back into a string with `"".join(...)`.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
-
-Or directly with pytest:
-
-```bash
-python -m pytest tests/
-```
+Run: `ducky test` (or `python -m pytest tests/`).

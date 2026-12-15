@@ -1,8 +1,8 @@
-# Binary Search
-# Complete the function below according to the instructions.
+"""binary_search(arr, target): index of target in sorted arr, or -1.
+Example: binary_search([1, 3, 5, 7, 9], 7) == 3; missing target -> -1.
+Trap: lo = mid / hi = mid never shrinks the range; step past mid.
+"""
 
 
 def binary_search(arr, target):
-    # arr is a list of ints sorted in ascending order.
-    # Return the index of target, or -1 if target is not in arr.
     pass

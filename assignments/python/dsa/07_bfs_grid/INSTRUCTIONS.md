@@ -1,44 +1,14 @@
-# BFS on a Grid
+`shortest_path(grid, start, target)` — return the fewest 4-direction moves from `start` to `target`: `0` if they are equal, `-1` if unreachable or invalid.
 
-## Goal
+`grid` is a list of equal-length strings; `'#'` is a wall, anything else is open. `start` and `target` are 0-based `(row, col)` tuples.
 
-Find the **shortest path** (fewest moves) between two cells of a grid using breadth-first search (BFS).
+1. Return `-1` if the grid is empty, or if `start`/`target` is out of bounds or on a wall.
+2. Return `0` if `start == target`.
+3. Queue `(row, col, distance)` entries, starting with `start` at distance `0`; mark `start` visited.
+4. Pop from the front (a list plus a head index works); if it is the target, return its distance.
+5. Enqueue each unvisited, in-bounds, non-wall neighbour with `distance + 1`, marking it visited when you enqueue it.
+6. If the queue empties, return `-1`.
 
-## Signature
+Example: on an open 3x3 grid, `shortest_path(grid, (0, 0), (2, 2))` returns `4`.
 
-```python
-def shortest_path(grid, start, target):
-```
-
-## Examples
-
-- On an open 3x3 grid, `shortest_path(grid, (0, 0), (2, 2))` returns `4`
-- If `start == target`, the answer is `0`
-- If the target is walled off, the answer is `-1`
-
-## Constraints
-
-- `grid` is a list of equal-length strings. `'#'` is a wall; any other character is open floor.
-- `start` and `target` are `(row, col)` tuples, 0-based. Moves are up/down/left/right (no diagonals).
-- Return the number of moves, `0` when start equals target, and `-1` when the target is unreachable or either position is out of bounds or on a wall.
-- BFS explores in order of increasing distance, so the first time you reach the target you have the shortest path. Mark cells visited when you enqueue them.
-
-## Hints
-
-- Use a queue (a list with a head index works fine) holding `(row, col, distance)`.
-- Visit neighbors in the four directions; skip walls, out-of-bounds cells, and visited cells.
-- If the queue empties without reaching the target, return `-1`.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
-
-Or directly with pytest:
-
-```bash
-python -m pytest tests/
-```
+Trap: marking cells visited when you dequeue them (instead of when you enqueue) enqueues duplicates and can return a non-shortest path.

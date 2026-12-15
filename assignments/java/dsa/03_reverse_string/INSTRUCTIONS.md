@@ -1,37 +1,12 @@
-# Reverse String
+In `ReverseString.reverseString(String s)`, return a new `String` with the characters of `s` in reverse order.
 
-## Goal
+1. Copy the text with `char[] chars = s.toCharArray();`.
+2. Set `left = 0` and `right = chars.length - 1`.
+3. While `left < right`, swap `chars[left]` and `chars[right]` using a temporary `char`.
+4. Step inward with `left++` and `right--`.
+5. Return `new String(chars)`.
+6. Run `ducky test`.
 
-Return a string with its characters in reverse order.
+Example: `reverseString("hello")` returns `"olleh"`.
 
-## Signature
-
-```java
-public static String reverseString(String s)
-```
-
-## Examples
-
-- `reverseString("hello")` returns `"olleh"`
-- `reverseString("")` returns `""`
-- `reverseString("racecar")` returns `"racecar"`
-
-## Constraints
-
-- `s` is a `String`; return a new `String`. Do not print anything.
-- Handle the empty string and single-character strings.
-- Strings are immutable: work on a `char[]` (via `toCharArray()`) if you need to swap positions.
-
-## Hints
-
-- Two pointers work well: swap the ends, then step both inward.
-- Stop when the pointers meet in the middle.
-- Build the result with `new String(chars)`.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Trap: Strings are immutable, so you cannot assign into `s` — swap inside the `char[]` and build a new `String`.

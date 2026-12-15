@@ -1,37 +1,15 @@
-# Reverse Linked List
+Implement `public static ListNode LinkedListReverse.reverseList(ListNode head)` returning the new head of the reversed list.
 
-## Goal
+Keep the starter's nested `LinkedListReverse.ListNode` class (`val`, `next`); tests build nodes with it. `head` may be `null`.
 
-Reverse a singly linked list **in place** by rewiring each node's `next` pointer.
+1. Set `prev = null` and `curr = head`.
+2. While `curr != null`, save `nxt = curr.next`.
+3. Set `curr.next = prev`.
+4. Advance: `prev = curr`, then `curr = nxt`.
+5. Return `prev` (the old tail, or `null` for an empty list).
 
-## Signature
+Example: `[1, 2, 3, 4, 5]` becomes `[5, 4, 3, 2, 1]`.
 
-```java
-public static ListNode reverseList(ListNode head)
-```
+Trap: overwriting `curr.next` before saving it in `nxt` loses the rest of the list.
 
-## Examples
-
-- `[1, 2, 3, 4, 5]` becomes `[5, 4, 3, 2, 1]`
-- An empty list (`head` is `null`) returns `null`
-- A single node list stays the same, with its `next` set to `null`
-
-## Constraints
-
-- Nodes are `LinkedListReverse.ListNode` objects with fields `val` and `next`. The starter defines the nested class; keep it.
-- Return the new head (the old tail). For `null`, return `null`.
-- Reverse the links themselves; do not just collect values into an array.
-
-## Hints
-
-- Keep track of three nodes: `prev`, `curr`, and the saved `nxt`.
-- Save `curr.next` before overwriting it, point `curr` back to `prev`, then step forward.
-- When `curr` runs off the end, `prev` is the new head.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Run: `ducky test`

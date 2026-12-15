@@ -1,37 +1,12 @@
-# Binary Search
+In `BinarySearch.binarySearch(int[] arr, int target)`, return the index of `target` in the sorted array `arr`, or `-1` if it is absent.
 
-## Goal
+1. Set `lo = 0` and `hi = arr.length - 1`.
+2. While `lo <= hi`, compute `mid = (lo + hi) / 2`.
+3. If `arr[mid] == target`, return `mid`.
+4. Else if `arr[mid] < target`, set `lo = mid + 1`; otherwise set `hi = mid - 1`.
+5. Return `-1` when the loop ends without a match.
+6. Run `ducky test`.
 
-Find a value in a **sorted** array by repeatedly halving the search range.
+Example: `binarySearch(new int[]{1, 3, 5, 7, 9}, 5)` returns `2`; target `4` returns `-1`.
 
-## Signature
-
-```java
-public static int binarySearch(int[] arr, int target)
-```
-
-## Examples
-
-- `binarySearch(new int[]{1, 3, 5, 7, 9}, 5)` returns `2`
-- `binarySearch(new int[]{1, 3, 5, 7, 9}, 4)` returns `-1` (not present)
-- `binarySearch(new int[]{}, 5)` returns `-1`
-
-## Constraints
-
-- `arr` is sorted in ascending order. You may rely on this.
-- Return the index of `target`, or `-1` if it is not in `arr`.
-- If `target` appears more than once, returning any matching index is fine.
-- Keep two bounds (`lo` and `hi`) and halve the range each step.
-
-## Hints
-
-- Look at the middle element each round, then discard the half that cannot contain `target`.
-- Stop when the range is empty (`lo > hi`); the value is not present.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Trap: `lo = mid` without the `+ 1` can loop forever when `lo == hi` — always move past `mid` so the range shrinks.

@@ -1,37 +1,15 @@
-# Merge Sorted Arrays
+Implement `public static int[] MergeSortedArrays.mergeSorted(int[] a, int[] b)` returning a new ascending `int[]`.
 
-## Goal
+Both inputs are sorted ascending and may be empty. Do not modify them.
 
-Merge two **sorted** arrays into one new sorted array, like the merge step of merge sort.
+1. Create `result` of length `a.length + b.length`; start indices `i = j = k = 0`.
+2. While both arrays have elements left, copy the smaller front element to `result[k++]` and advance that array's index.
+3. Copy any leftover elements from `a`.
+4. Copy any leftover elements from `b`.
+5. Return `result`.
 
-## Signature
+Example: `mergeSorted(new int[]{1, 3, 5}, new int[]{2, 4, 6})` returns `{1, 2, 3, 4, 5, 6}`.
 
-```java
-public static int[] mergeSorted(int[] a, int[] b)
-```
+Trap: skipping step 3 or 4 drops the tail when one array empties first, e.g. `{1, 2}` merged with `{10, 20, 30}`.
 
-## Examples
-
-- `mergeSorted(new int[]{1, 3, 5}, new int[]{2, 4, 6})` returns `{1, 2, 3, 4, 5, 6}`
-- `mergeSorted(new int[]{1, 2}, new int[]{})` returns `{1, 2}`
-- `mergeSorted(new int[]{-5, 0, 5}, new int[]{-1, 1})` returns `{-5, -1, 0, 1, 5}`
-
-## Constraints
-
-- Both `a` and `b` are sorted in ascending order. You may rely on this.
-- Return a **new** array; do not modify `a` or `b`.
-- Either input may be empty.
-- Walk both arrays with two indices, always taking the smaller front element.
-
-## Hints
-
-- Keep one index per array. Compare the two front elements and take the smaller.
-- When one array runs out, copy whatever remains of the other array.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
+Run: `ducky test`

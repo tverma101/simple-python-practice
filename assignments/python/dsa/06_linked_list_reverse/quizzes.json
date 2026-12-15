@@ -28,9 +28,9 @@
       "id": "q3",
       "type": "predict_output",
       "prompt": "What is printed by this code?",
-      "code": "def rev(n):\n    prev = 0\n    while n > 0:\n        prev = prev * 10 + n % 10\n        n //= 10\n    return prev\n\nprint(rev(123))",
-      "correct": "321",
-      "explanation": "Digits are peeled off and rebuilt in reverse order: 3, then 32, then 321."
+      "code": "class ListNode:\n    def __init__(self, val=0, next=None):\n        self.val = val\n        self.next = next\n\ndef reverse_list(head):\n    prev = None\n    curr = head\n    while curr is not None:\n        nxt = curr.next\n        curr.next = prev\n        prev = curr\n        curr = nxt\n    return prev\n\nhead = ListNode(1, ListNode(2, ListNode(3)))\nrev = reverse_list(head)\nvals = []\nwhile rev is not None:\n    vals.append(rev.val)\n    rev = rev.next\nprint(vals)",
+      "correct": "[3, 2, 1]",
+      "explanation": "Each next pointer is flipped, so traversing from the new head (3) yields 3, 2, 1."
     }
   ]
 }

@@ -1,3 +1,3 @@
 def add_numbers(a, b):
-    # Replace this with your solution.
+    """Return a + b."""
     pass

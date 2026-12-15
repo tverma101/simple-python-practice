@@ -1,10 +1,8 @@
-# BFS on a Grid
-# Complete the function below according to the instructions.
-
-
 def shortest_path(grid, start, target):
-    # grid: list of strings. '#' is a wall; any other char is open.
-    # start, target: (row, col) tuples, 0-based.
-    # Return the fewest moves (up/down/left/right) from start to target,
-    # or -1 if unreachable / invalid.
+    """Return fewest 4-direction moves from start to target, or -1 if invalid/unreachable.
+
+    grid is a list of strings ('#' is a wall); start/target are (row, col).
+    Example: open 3x3 grid, (0, 0) to (2, 2) == 4
+    Trap: mark visited on enqueue, not on dequeue, or BFS loses its shortest path.
+    """
     pass

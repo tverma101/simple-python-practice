@@ -1,43 +1,13 @@
-# Reverse Linked List
+`reverse_list(head)` — reverse the singly linked list in place and return the new head (the old tail). `head` is `None` for an empty list; return `None` then.
 
-## Goal
+Keep the starter's `ListNode` class (`val`, `next`). Rewire `next` pointers; do not build a Python list of values.
 
-Reverse a singly linked list **in place** by rewiring each node's `next` pointer.
+1. Set `prev = None` and `curr = head`.
+2. While `curr` is not `None`, save `nxt = curr.next`.
+3. Point `curr.next` back to `prev`.
+4. Step forward: `prev = curr`, then `curr = nxt`.
+5. When `curr` runs off the end, return `prev`.
 
-## Signature
+Example: `[1, 2, 3, 4, 5]` becomes `[5, 4, 3, 2, 1]`.
 
-```python
-def reverse_list(head):
-```
-
-## Examples
-
-- `[1, 2, 3, 4, 5]` becomes `[5, 4, 3, 2, 1]`
-- An empty list (`head` is `None`) returns `None`
-- A single node list stays the same, with its `next` set to `None`
-
-## Constraints
-
-- Nodes are `ListNode` objects with `.val` and `.next`. The starter defines the class; keep it.
-- Return the new head (the old tail). For `None`, return `None`.
-- Reverse the links themselves; do not just build a Python list of values and return that.
-
-## Hints
-
-- Keep track of three nodes: `prev`, `curr`, and the saved `nxt`.
-- Save `curr.next` before overwriting it, point `curr` back to `prev`, then step forward.
-- When `curr` runs off the end, `prev` is the new head.
-
-## Running the tests
-
-Run the tests with:
-
-```bash
-ducky test
-```
-
-Or directly with pytest:
-
-```bash
-python -m pytest tests/
-```
+Trap: overwriting `curr.next` before saving it loses the rest of the list.

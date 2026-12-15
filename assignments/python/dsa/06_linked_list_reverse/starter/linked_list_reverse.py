@@ -1,7 +1,3 @@
-# Reverse Linked List
-# Complete the function below according to the instructions.
-
-
 class ListNode:
     def __init__(self, val=0, next=None):
         self.val = val
@@ -9,6 +5,9 @@ class ListNode:
 
 
 def reverse_list(head):
-    # head is the first ListNode, or None for an empty list.
-    # Return the new head of the reversed list.
+    """Reverse the list in place; return the new head (None stays None).
+
+    Example: [1, 2, 3, 4, 5] becomes [5, 4, 3, 2, 1]
+    Trap: overwriting curr.next before saving it loses the rest of the list.
+    """
     pass

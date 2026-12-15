@@ -10,8 +10,8 @@ public class LinkedListReverse {
             this.next = next;
         }
     }
-    // head is the first node, or null for an empty list.
-    // Return the new head of the reversed list.
+    // head is the first node, or null. Return the new head.
+    // Trap: save curr.next before overwriting it.
     public static ListNode reverseList(ListNode head) {
         return head;
     }

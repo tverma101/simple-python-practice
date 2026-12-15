@@ -1,5 +1,4 @@
-# Grade Calculator
-# Complete the functions below according to the instructions.
+# Grade Calculator: implement the 11 functions below per INSTRUCTIONS.md; keep the main guard.
 
 
 def get_student_name():

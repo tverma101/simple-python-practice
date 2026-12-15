@@ -1,8 +1,7 @@
-# Sorting Basics
-# Complete the function below according to the instructions.
-
-
 def bubble_sort(arr):
-    # Return a new list with the numbers in arr sorted ascending.
-    # Do not modify arr. Do not use sorted() or list.sort().
+    """Return a new ascending list via bubble sort; do not modify arr or use sorted()/sort().
+
+    Example: bubble_sort([5, 2, 9, 1, 7]) == [1, 2, 5, 7, 9]
+    Trap: sorting arr itself instead of a copy mutates the caller's list.
+    """
     pass
