@@ -99,6 +99,29 @@ def classify_failure(
     if re.search(r"(?m)^.*\.java:\d+: error:", combined):
         return "compile_error"
 
+    # ── Go compile errors ───────────────────────────────
+    # "binarysearch.go:12:3: undefined: binarySearch" is the Go shape of
+    # a call to a function the student did not define.
+    if re.search(r"(?m)^.*\.go:\d+:\d+:", combined):
+        if re.search(r"undefined:\s+\w+", combined):
+            return "function_not_found"
+        return "compile_error"
+
+    # ── Rust compile errors ─────────────────────────────
+    # "error[E0425]: cannot find function `foo` in this scope".
+    if re.search(r"(?m)^error(\[E\d+\])?:", combined):
+        if "cannot find function" in combined or "cannot find value" in combined:
+            return "function_not_found"
+        return "compile_error"
+
+    # ── JS/TS missing callable at runtime ───────────────
+    # The harness surfaces "foo is not a function" (missing export) and
+    # "ReferenceError: foo is not defined" as per-test errors.
+    if re.search(r"ReferenceError:\s+\w+ is not defined", combined) or re.search(
+        r"\b\w+ is not a function\b", combined
+    ):
+        return "function_not_found"
+
     # ── Syntax / import errors ──────────────────────────
     # Matched against the error text first, not raw stdout: a program that
     # prints the word "SyntaxError" while returning a wrong value is an
@@ -146,7 +169,16 @@ def classify_failure(
     )
     is_assertion_failure = bool(
         error_str
-        and ("AssertionError" in error_str or re.search(r"(?m)^\s*assert(?:\s|$)", error_str))
+        and (
+            "AssertionError" in error_str
+            or re.search(r"(?m)^\s*assert(?:\s|$)", error_str)
+            # Driver harnesses (Java/JS/Go) phrase mismatches as
+            # "expected:<X> but was:<Y>"; that shape is an assertion
+            # failure even without the word AssertionError.
+            or re.search(r"expected:<.*?> but was:<", error_str, re.DOTALL)
+            # Rust assert_eq! panics with "assertion `left == right` failed".
+            or re.search(r"(?m)^\s*assertion\b", error_str)
+        )
         and not ("AssertionError" not in error_str and any(marker in error_str for marker in runtime_markers))
     )
     if error_str and not is_assertion_failure:

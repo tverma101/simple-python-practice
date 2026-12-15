@@ -1,0 +1,16 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "javascript_dsa.lesson_04_balanced_parentheses",
+  "title": "Balanced Parentheses",
+  "language": "javascript",
+  "track": "dsa",
+  "prerequisites": [],
+  "entry_file": "balancedParentheses.js",
+  "test_command": "",
+  "concept_tags": [
+    "stacks",
+    "strings",
+    "brackets"
+  ],
+  "diagnostic_cases": []
+}

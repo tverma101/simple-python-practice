@@ -13,7 +13,7 @@ from typing import Any
 #: Languages a lesson pack may declare. ``python`` is the historical default;
 #: ``java`` packs are graded through :mod:`ducky.java_driver`. Loaders treat a
 #: missing language as ``python`` so older packs keep working unchanged.
-SUPPORTED_LANGUAGES = ("python", "java")
+SUPPORTED_LANGUAGES = ("python", "java", "javascript", "typescript", "go", "rust")
 DEFAULT_LANGUAGE = "python"
 
 
@@ -80,9 +80,10 @@ class DuckyManifest:
         if not isinstance(prerequisites, list):
             raise ValueError("prerequisites must be a list")
         language = str(data.get("language", DEFAULT_LANGUAGE)).strip().lower() or DEFAULT_LANGUAGE
-        # Java packs are graded by the Java driver, which ignores
-        # test_command; defaulting it to a pytest command would mislead.
-        default_command = "" if language == "java" else "python -m pytest tests/"
+        # Non-Python packs are graded by their language driver, which
+        # ignores test_command; defaulting it to a pytest command would
+        # mislead.
+        default_command = "" if language != "python" else "python -m pytest tests/"
         return cls(
             lesson_id=str(data["lesson_id"]),
             title=str(data["title"]),

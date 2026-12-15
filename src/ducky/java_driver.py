@@ -172,9 +172,16 @@ def parse_expected_actual(message: str) -> tuple[object, object]:
     ``classify_failure`` still handles as a value mismatch.
     """
     match = re.search(r"expected:<(.*?)>\s+but was:<(.*?)>", message or "", re.DOTALL)
-    if not match:
-        return None, None
-    return _parse_scalar(match.group(1)), _parse_scalar(match.group(2))
+    if match:
+        return _parse_scalar(match.group(1)), _parse_scalar(match.group(2))
+    # Rust assert_eq! panic shape:
+    #     assertion `left == right` failed
+    #       left: <actual>
+    #      right: <expected>
+    rust = re.search(r"(?m)^\s*left:\s*(.+?)\s*\n\s*right:\s*(.+?)\s*$", message or "")
+    if rust:
+        return _parse_scalar(rust.group(2).strip()), _parse_scalar(rust.group(1).strip())
+    return None, None
 
 
 _HARNESS_TEMPLATE = """\

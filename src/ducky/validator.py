@@ -13,6 +13,24 @@ from typing import Any
 
 from .pack import SUPPORTED_LANGUAGES, manifest_relative_path
 
+#: Source extension per non-Python language, for starter/tests checks.
+_LANGUAGE_EXTENSIONS: dict[str, str] = {
+    "java": ".java",
+    "javascript": ".js",
+    "typescript": ".ts",
+    "go": ".go",
+    "rust": ".rs",
+}
+
+#: Warning pattern for "this test file defines no tests", per language.
+_TEST_DEFINITION_PATTERNS: dict[str, tuple[str, str]] = {
+    "java": (r"(?:static\s+void\s+test\w*\s*\(|@Test\b)", "contains no static test methods"),
+    "javascript": (r"\btest\s*\(", "registers no tests (no test(...) calls)"),
+    "typescript": (r"\btest\s*\(", "registers no tests (no test(...) calls)"),
+    "go": (r"\bfunc\s+Test\w+\s*\(", "contains no Test functions"),
+    "rust": (r"#\[test\]", "contains no #[test] functions"),
+}
+
 
 class ValidationError:
     """A single validation issue."""
@@ -144,14 +162,9 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
         if not starter_files:
             result.add_error("Missing starter/ directory or it is empty")
         else:
-            if language == "java":
-                java_files = [n for n in starter_files if n.endswith(".java")]
-                if not java_files:
-                    result.add_error("starter/ contains no .java files")
-            else:
-                py_files = [n for n in starter_files if n.endswith(".py")]
-                if not py_files:
-                    result.add_error("starter/ contains no .py files")
+            ext = _LANGUAGE_EXTENSIONS.get(language, ".py")
+            if not [n for n in starter_files if n.endswith(ext)]:
+                result.add_error(f"starter/ contains no {ext} files")
 
             # Check entry_file exists in starter
             entry = manifest_data.get("entry_file", "")
@@ -182,16 +195,22 @@ def validate_duckypack(pack_path: str | Path) -> ValidationResult:
                         )
 
         # Check tests/ directory
-        if language == "java":
-            test_files = [n for n in names if n.startswith("tests/") and n.endswith(".java")]
-            if not test_files:
-                result.add_error("Missing tests/ directory or it has no .java files")
+        if language in _LANGUAGE_EXTENSIONS:
+            ext = _LANGUAGE_EXTENSIONS[language]
+            if language == "go":
+                # Only *_test.go files are tests to `go test`.
+                test_files = [n for n in names if n.startswith("tests/") and n.endswith("_test.go")]
             else:
+                test_files = [n for n in names if n.startswith("tests/") and n.endswith(ext)]
+            if not test_files:
+                result.add_error(f"Missing tests/ directory or it has no {ext} files")
+            else:
+                pattern, what = _TEST_DEFINITION_PATTERNS[language]
                 for tf in test_files:
                     try:
                         source = zf.read(tf).decode("utf-8")
-                        if not re.search(r"(?:static\s+void\s+test\w*\s*\(|@Test\b)", source):
-                            result.add_warning(f"Test file '{tf}' contains no static test methods")
+                        if not re.search(pattern, source):
+                            result.add_warning(f"Test file '{tf}' {what}")
                     except Exception:
                         result.add_warning(f"Could not read test file '{tf}'")
         else:

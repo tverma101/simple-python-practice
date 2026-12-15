@@ -1,0 +1,18 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "go_architecture.lesson_01_worker_pool",
+  "title": "Worker Pool",
+  "language": "go",
+  "track": "architecture",
+  "prerequisites": [
+    "go_basics.lesson_03_grade_calculator"
+  ],
+  "entry_file": "worker_pool.go",
+  "test_command": "",
+  "concept_tags": [
+    "concurrency",
+    "goroutines",
+    "channels"
+  ],
+  "diagnostic_cases": []
+}

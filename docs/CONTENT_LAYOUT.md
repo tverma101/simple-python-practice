@@ -10,7 +10,14 @@ assignments/
   java/
     basics/01_return_values/
     dsa/01_binary_search/ ... 08_sorting_basics/
+  javascript/ typescript/ go/ rust/
+    basics/01_return_values/ 02_conditionals/ 03_grade_calculator/
+    dsa/01_binary_search/ ... 08_sorting_basics/
+    architecture/01_<showcase>/
 ```
+
+Per-language grading drivers and lesson conventions:
+`docs/LANGUAGES.md`.
 
 The top-level `quizzes/` folder is separate and stays flat.
 
@@ -23,7 +30,7 @@ Each lesson directory `<NN>_<slug>/` contains:
 | `manifest.json` | Pack metadata (see below) |
 | `INSTRUCTIONS.md` | What to build, signatures, examples, constraints |
 | `starter/<entry_file>` | Code the student starts from |
-| `tests/` | Teacher tests (`test_*.py`, or `*Test.java` for Java) |
+| `tests/` | Teacher tests (`test_*.py`, `*Test.java`, `*.test.js`/`*.test.ts`, `*_test.go`, `*_test.rs`) |
 | `_solution/<entry_file>` | Reference solution. Teacher-only; never shipped to students |
 | `quizzes.json` | Optional lesson quiz (Python lessons carry one) |
 
@@ -47,8 +54,9 @@ Each lesson directory `<NN>_<slug>/` contains:
 - `lesson_id` is `<language>_<track>.lesson_<nn_slug>` and must start with
   a letter or digit and contain only letters, numbers, `.`, `_`, `-`
   (it doubles as a path segment downstream, so `..` can never validate).
-- `language` is `python` or `java` (`SUPPORTED_LANGUAGES` in
-  `src/ducky/pack.py`).
+- `language` is one of `python`, `java`, `javascript`, `typescript`,
+  `go`, `rust` (`SUPPORTED_LANGUAGES` in `src/ducky/pack.py`). `track`
+  is free-form (`basics`, `dsa`, `architecture`, ...).
 - `prerequisites` lists earlier `lesson_id`s in the same track.
 
 ## Adding a lesson
@@ -64,6 +72,10 @@ Each lesson directory `<NN>_<slug>/` contains:
    helper (see `src/ducky/java_driver.py`). No build tool or JUnit jar
    is involved; grading compiles with `javac` and runs a generated
    reflection harness.
+5. For JavaScript/TypeScript/Go/Rust, follow the per-language
+   conventions in `docs/LANGUAGES.md` (CommonJS exports, erasable
+   TypeScript only, `package main` with no `main` func, composed
+   single-file Rust with asserted `actual, expected` order).
 5. Validate and grade the solution before committing:
 
    ```bash

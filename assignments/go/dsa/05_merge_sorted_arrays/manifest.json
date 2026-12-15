@@ -1,0 +1,16 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "go_dsa.lesson_05_merge_sorted_arrays",
+  "title": "Merge Sorted Arrays",
+  "language": "go",
+  "track": "dsa",
+  "prerequisites": [],
+  "entry_file": "merge_sorted_arrays.go",
+  "test_command": "",
+  "concept_tags": [
+    "two_pointers",
+    "sorted_arrays",
+    "merge"
+  ],
+  "diagnostic_cases": []
+}

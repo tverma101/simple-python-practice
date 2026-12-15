@@ -971,6 +971,169 @@ def _sandbox_violation_report(
     )
 
 
+def _compile_failure(
+    combined: str,
+    *,
+    code_text: str,
+    parse_missing,
+    defined: list[str],
+) -> TestFailure:
+    """One compile-failure record with a rename suggestion when applicable.
+
+    Shared shape of the Java compile branch: classify the compiler output,
+    and when the tests call a name the student did not define, say so --
+    pointing at a close defined name when there is one.
+    """
+    diagnosis = classify_failure(error=combined, raw_output=combined)
+    missing = parse_missing(combined) if diagnosis == "function_not_found" else None
+    error_text = redact_text(combined.strip()[:3000])
+    if missing:
+        import difflib
+
+        close = difflib.get_close_matches(missing, defined, n=1, cutoff=0.6)
+        if close and close[0] != missing:
+            error_text = f"Function name mismatch:\n  → Rename `{close[0]}()` → `{missing}()`\n{error_text}"
+        else:
+            error_text = f"The tests call a function named `{missing}()`, which your code does not define.\n{error_text}"
+    return TestFailure(
+        name="compile",
+        diagnosis=diagnosis,
+        error=error_text,
+        raw_error=combined,
+    )
+
+
+def _finalize_driver_report(
+    *,
+    label: str,
+    manifest: DuckyManifest,
+    summary: PytestSummary | None,
+    compile_rc: int,
+    returncode: int,
+    failures: list[TestFailure],
+    stdout: str,
+    stderr: str,
+    start: float,
+    snapshot_before: dict[str, str],
+    tests_dir: Path,
+    code_text: str,
+    code_redacted: str,
+    tutor_engine: TutorEngine,
+    attempt_number: int,
+    already_reported: bool = False,
+) -> TestRunReport:
+    """Assemble the report for a non-Python driver from its parsed summary.
+
+    This is the Java path's tail (failure conversion, no-report-no-pass
+    gate, tamper snapshot, hints, counts) factored out so the JS/Go/Rust
+    drivers report identically. ``already_reported`` is set on the
+    compile-failure path, where `failures` already holds the one record.
+    """
+    from .java_driver import parse_expected_actual
+
+    quality_gate_failed = False
+    if not already_reported:
+        if summary is not None and summary.failures:
+            for case in summary.failures:
+                exp, act = parse_expected_actual(case.error)
+                diagnosis = classify_failure(
+                    expected=exp,
+                    actual=act,
+                    stdout=stdout,
+                    error=case.error,
+                    raw_output=stdout + stderr,
+                )
+                failures.append(
+                    TestFailure(
+                        name=case.name,
+                        diagnosis=diagnosis,
+                        expected=exp,
+                        actual=act,
+                        stdout=redact_text(stdout),
+                        error=redact_text(case.error),
+                        raw_stdout=stdout,
+                        raw_error=case.error,
+                    )
+                )
+        elif returncode != 0 and summary is None:
+            diagnosis = classify_failure(error=stderr, raw_output=stdout + stderr)
+            failures.append(
+                TestFailure(
+                    name="test run",
+                    diagnosis=diagnosis,
+                    error=redact_text(stderr or stdout),
+                    raw_error=stderr or stdout,
+                )
+            )
+
+    # A clean exit with no report (student code exited the harness early)
+    # or an empty selection is never a pass.
+    if summary is None:
+        if returncode == 0 and not already_reported:
+            failures.append(_no_tests_failure(f"{label} exited successfully without producing a test report."))
+            quality_gate_failed = True
+    elif summary.tests_total <= 0 or (summary.tests_passed + summary.tests_failed) <= 0:
+        failures.append(_no_tests_failure(f"{label} did not execute any tests; an empty run is not passing."))
+        quality_gate_failed = True
+
+    duration = time.perf_counter() - start
+    if snapshot_before != _snapshot_test_tree(tests_dir):
+        failures.append(
+            TestFailure(
+                name="test suite",
+                diagnosis="test_tampering",
+                error="Student code changed files under tests/ while the grader was running.",
+                raw_error="Student code changed files under tests/ while the grader was running.",
+            )
+        )
+        quality_gate_failed = True
+
+    if failures:
+        _attach_llm_hints(
+            failures,
+            manifest=manifest,
+            code_redacted=code_redacted,
+            stdout=stdout,
+            stderr=stderr,
+            tutor_engine=tutor_engine,
+            instructions=manifest.instructions,
+            test_cases=_read_test_files(tests_dir),
+            student_code=code_text,
+            attempt_number=attempt_number,
+        )
+
+    if summary is not None and compile_rc == 0:
+        total = summary.tests_total
+        failed = summary.tests_failed
+        passed_count = summary.tests_passed
+    else:
+        total = 0
+        failed = len(failures)
+        passed_count = 0
+    if quality_gate_failed:
+        failed = max(failed, 1)
+        passed_count = max(total - failed - (summary.tests_skipped if summary else 0), 0)
+
+    passed = compile_rc == 0 and returncode == 0 and not quality_gate_failed and failed == 0 and total > 0
+    return TestRunReport(
+        lesson_id=manifest.lesson_id,
+        title=manifest.title,
+        passed=passed,
+        returncode=returncode,
+        duration_seconds=duration,
+        tests_total=total,
+        tests_passed=passed_count,
+        tests_failed=failed,
+        stdout=redact_text(stdout),
+        stderr=redact_text(stderr),
+        failures=failures,
+        code_redacted=code_redacted,
+        raw_stdout=stdout,
+        raw_stderr=stderr,
+        raw_code=code_text,
+    )
+
+
 def _run_java_grading(
     *,
     work_dir: Path,
@@ -1035,13 +1198,22 @@ def _run_java_grading(
         harness_source([p.stem for p in test_files]), encoding="utf-8"
     )
     scratch_resolved = scratch_dir.resolve()
+    work_resolved = work_dir.resolve()
 
     def _under_scratch(p: Path) -> bool:
+        # True only for grader scratch artifacts. In pack grading work_dir
+        # sits inside scratch_dir, so student files there must survive;
+        # files under scratch but outside work_dir are grader-written.
+        resolved = p.resolve()
         try:
-            p.resolve().relative_to(scratch_resolved)
-            return True
+            resolved.relative_to(scratch_resolved)
         except ValueError:
             return False
+        try:
+            resolved.relative_to(work_resolved)
+            return False
+        except ValueError:
+            return True
 
     starter_files = [
         p
@@ -1228,6 +1400,453 @@ def _run_java_grading(
     )
 
 
+def _run_js_grading(
+    *,
+    work_dir: Path,
+    tests_dir: Path,
+    manifest: DuckyManifest,
+    policy: SandboxPolicy,
+    check_source: str | None,
+    code_text: str,
+    tutor_engine: TutorEngine,
+    attempt_number: int,
+    scratch_dir: Path,
+    bootstrap_dir: Path,
+    language: str,
+) -> TestRunReport:
+    """Grade a JavaScript/TypeScript lesson: harness load + registered tests.
+
+    Mirrors the Java path's report shape. There is no compile step in v1:
+    Node type-stripping runs ``.ts`` directly, and a load-time syntax
+    error surfaces exactly like a test-run error (classified from stderr).
+    """
+    from .js_driver import check_js_code, find_node, harness_source, js_policy_for
+
+    label = "TypeScript" if language == "typescript" else "JavaScript"
+    code_redacted = redact_text(code_text, strip_comments=True)
+    if check_source is not None:
+        try:
+            check_js_code(check_source)
+        except SandboxViolation as violation:
+            return _sandbox_violation_report(manifest, violation, code_redacted)
+
+    node = find_node()
+    if node is None:
+        return _setup_failure_report(
+            manifest,
+            name="node toolchain",
+            message=(
+                "Node.js is not installed on this machine, so this lesson cannot "
+                "be graded. Install Node.js and try again."
+            ),
+        )
+    js_policy = js_policy_for(policy)
+    env = build_sandbox_env(work_dir, scratch_dir=scratch_dir)
+    bootstrap = write_bootstrap(bootstrap_dir, js_policy)
+
+    run_dir = scratch_dir / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    scratch_resolved = scratch_dir.resolve()
+    work_resolved = work_dir.resolve()
+
+    def _under_scratch(p: Path) -> bool:
+        # True only for grader scratch artifacts. In pack grading work_dir
+        # sits inside scratch_dir, so student files there must survive;
+        # files under scratch but outside work_dir are grader-written.
+        resolved = p.resolve()
+        try:
+            resolved.relative_to(scratch_resolved)
+        except ValueError:
+            return False
+        try:
+            resolved.relative_to(work_resolved)
+            return False
+        except ValueError:
+            return True
+
+    suffixes = ("*.js", "*.ts")
+    student_files: list[Path] = []
+    for pattern in suffixes:
+        student_files.extend(
+            p
+            for p in sorted(work_dir.rglob(pattern))
+            if tests_dir.resolve() not in p.resolve().parents and not _under_scratch(p)
+        )
+    for source_path in student_files:
+        rel = source_path.relative_to(work_dir)
+        dest = run_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(source_path.read_bytes())
+
+    test_files: list[Path] = []
+    for pattern in suffixes:
+        test_files.extend(sorted(tests_dir.rglob(pattern)) if tests_dir.is_dir() else [])
+    test_rels: list[str] = []
+    for source_path in test_files:
+        rel = source_path.relative_to(tests_dir)
+        dest = run_dir / "tests" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(source_path.read_bytes())
+        test_rels.append(f"tests/{rel.as_posix()}")
+
+    (run_dir / "package.json").write_text('{"type": "commonjs"}\n', encoding="utf-8")
+    (run_dir / "ducky-harness.js").write_text(harness_source(), encoding="utf-8")
+    junit_xml_path = scratch_dir / "js-results.xml"
+    junit_xml_path.unlink(missing_ok=True)
+    entry_rel = manifest.entry_file
+
+    snapshot_before = _snapshot_test_tree(tests_dir)
+    start = time.perf_counter()
+    stdout = ""
+    stderr = ""
+    returncode = 1
+    try:
+        stdout, stderr, returncode = _run_command(
+            [sys.executable, str(bootstrap), str(node), "ducky-harness.js", str(junit_xml_path), entry_rel, *test_rels],
+            cwd=run_dir,
+            env=env,
+            timeout=js_policy.wall_seconds,
+            max_output_bytes=js_policy.max_output_bytes,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = _text(exc.stdout)
+        stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: test run exceeded {js_policy.wall_seconds}s"
+        returncode = 124
+    except OSError as exc:
+        stdout = ""
+        stderr = f"Could not start node: {exc}"
+        returncode = 127
+
+    summary = _parse_pytest_junit(junit_xml_path)
+    # The harness exits 0 even when tests fail (it reports through XML), so
+    # a parsed report means the effective run returncode is clean; a missing
+    # report keeps the real exit code for the gate below.
+    effective_rc = 0 if summary is not None else returncode
+    return _finalize_driver_report(
+        label=label,
+        manifest=manifest,
+        summary=summary,
+        compile_rc=0,
+        returncode=effective_rc,
+        failures=[],
+        stdout=stdout,
+        stderr=stderr,
+        start=start,
+        snapshot_before=snapshot_before,
+        tests_dir=tests_dir,
+        code_text=code_text,
+        code_redacted=code_redacted,
+        tutor_engine=tutor_engine,
+        attempt_number=attempt_number,
+    )
+
+
+def _run_go_grading(
+    *,
+    work_dir: Path,
+    tests_dir: Path,
+    manifest: DuckyManifest,
+    policy: SandboxPolicy,
+    check_source: str | None,
+    code_text: str,
+    tutor_engine: TutorEngine,
+    attempt_number: int,
+    scratch_dir: Path,
+    bootstrap_dir: Path,
+) -> TestRunReport:
+    """Grade a Go lesson: scratch module + ``go test -json`` -> JUnit XML."""
+    from .go_driver import (
+        check_go_code,
+        defined_go_names,
+        events_to_junit_xml,
+        find_go,
+        go_policy_for,
+        go_scratch_env,
+        parse_undefined,
+    )
+
+    code_redacted = redact_text(code_text, strip_comments=True)
+    if check_source is not None:
+        try:
+            check_go_code(check_source)
+        except SandboxViolation as violation:
+            return _sandbox_violation_report(manifest, violation, code_redacted)
+
+    go = find_go()
+    if go is None:
+        return _setup_failure_report(
+            manifest,
+            name="go toolchain",
+            message=(
+                "Go is not installed on this machine, so this lesson cannot "
+                "be graded. Install Go and try again."
+            ),
+        )
+    go_policy = go_policy_for(policy)
+    env = go_scratch_env(build_sandbox_env(work_dir, scratch_dir=scratch_dir), scratch_dir)
+    bootstrap = write_bootstrap(bootstrap_dir, go_policy)
+
+    module_dir = scratch_dir / "gomod"
+    module_dir.mkdir(parents=True, exist_ok=True)
+    scratch_resolved = scratch_dir.resolve()
+    work_resolved = work_dir.resolve()
+
+    def _under_scratch(p: Path) -> bool:
+        # True only for grader scratch artifacts. In pack grading work_dir
+        # sits inside scratch_dir, so student files there must survive;
+        # files under scratch but outside work_dir are grader-written.
+        resolved = p.resolve()
+        try:
+            resolved.relative_to(scratch_resolved)
+        except ValueError:
+            return False
+        try:
+            resolved.relative_to(work_resolved)
+            return False
+        except ValueError:
+            return True
+
+    student_files = [
+        p
+        for p in sorted(work_dir.rglob("*.go"))
+        if tests_dir.resolve() not in p.resolve().parents and not _under_scratch(p)
+    ]
+    for source_path in student_files:
+        (module_dir / source_path.name).write_bytes(source_path.read_bytes())
+    test_files = sorted(tests_dir.rglob("*_test.go")) if tests_dir.is_dir() else []
+    for source_path in test_files:
+        (module_dir / source_path.name).write_bytes(source_path.read_bytes())
+    (module_dir / "go.mod").write_text("module duckygrades\n\ngo 1.21\n", encoding="utf-8")
+
+    snapshot_before = _snapshot_test_tree(tests_dir)
+    start = time.perf_counter()
+    stdout = ""
+    stderr = ""
+    returncode = 1
+    try:
+        stdout, stderr, returncode = _run_command(
+            [sys.executable, str(bootstrap), str(go), "test", "-json", "-count=1", "."],
+            cwd=module_dir,
+            env=env,
+            timeout=go_policy.wall_seconds,
+            max_output_bytes=go_policy.max_output_bytes,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = _text(exc.stdout)
+        stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: test run exceeded {go_policy.wall_seconds}s"
+        returncode = 124
+    except OSError as exc:
+        stdout = ""
+        stderr = f"Could not start go: {exc}"
+        returncode = 127
+
+    xml_text = events_to_junit_xml(stdout)
+    if xml_text is None:
+        # No test events: the build failed (or nothing ran). go test prints
+        # compiler errors on stdout in -json mode, stderr otherwise.
+        combined = (stdout + "\n" + stderr).strip()
+        failure = _compile_failure(
+            combined,
+            code_text=code_text,
+            parse_missing=parse_undefined,
+            defined=defined_go_names(code_text),
+        )
+        return _finalize_driver_report(
+            label="Go",
+            manifest=manifest,
+            summary=None,
+            compile_rc=1,
+            returncode=returncode if returncode != 0 else 1,
+            failures=[failure],
+            stdout=stdout,
+            stderr=stderr,
+            start=start,
+            snapshot_before=snapshot_before,
+            tests_dir=tests_dir,
+            code_text=code_text,
+            code_redacted=code_redacted,
+            tutor_engine=tutor_engine,
+            attempt_number=attempt_number,
+            already_reported=True,
+        )
+
+    junit_xml_path = scratch_dir / "go-results.xml"
+    junit_xml_path.write_text(xml_text, encoding="utf-8")
+    summary = _parse_pytest_junit(junit_xml_path)
+    # go test exits non-zero when tests fail; the failures already travelled
+    # through the XML, so the effective run returncode is clean (Java rule).
+    return _finalize_driver_report(
+        label="Go",
+        manifest=manifest,
+        summary=summary,
+        compile_rc=0,
+        returncode=0,
+        failures=[],
+        stdout=stdout,
+        stderr=stderr,
+        start=start,
+        snapshot_before=snapshot_before,
+        tests_dir=tests_dir,
+        code_text=code_text,
+        code_redacted=code_redacted,
+        tutor_engine=tutor_engine,
+        attempt_number=attempt_number,
+    )
+
+
+def _run_rust_grading(
+    *,
+    work_dir: Path,
+    tests_dir: Path,
+    manifest: DuckyManifest,
+    policy: SandboxPolicy,
+    check_source: str | None,
+    code_text: str,
+    tutor_engine: TutorEngine,
+    attempt_number: int,
+    scratch_dir: Path,
+    bootstrap_dir: Path,
+) -> TestRunReport:
+    """Grade a Rust lesson: compose one file, ``rustc --test``, parse libtest."""
+    from .rust_driver import (
+        check_rust_code,
+        compose_source,
+        defined_rust_names,
+        find_rustc,
+        libtest_output_to_junit_xml,
+        parse_missing_rust,
+        rust_policy_for,
+    )
+
+    code_redacted = redact_text(code_text, strip_comments=True)
+    if check_source is not None:
+        try:
+            check_rust_code(check_source)
+        except SandboxViolation as violation:
+            return _sandbox_violation_report(manifest, violation, code_redacted)
+
+    rustc = find_rustc()
+    if rustc is None:
+        return _setup_failure_report(
+            manifest,
+            name="rust toolchain",
+            message=(
+                "Rust is not installed on this machine, so this lesson cannot "
+                "be graded. Install Rust (rustc) and try again."
+            ),
+        )
+    rust_policy = rust_policy_for(policy)
+    env = build_sandbox_env(work_dir, scratch_dir=scratch_dir)
+    bootstrap = write_bootstrap(bootstrap_dir, rust_policy)
+
+    test_files = sorted(tests_dir.rglob("*.rs")) if tests_dir.is_dir() else []
+    test_sources: list[str] = []
+    for source_path in test_files:
+        try:
+            test_sources.append(source_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            test_sources.append("")
+    composed_path = scratch_dir / "composed.rs"
+    composed_path.write_text(compose_source(code_text, test_sources), encoding="utf-8")
+    test_bin = scratch_dir / "ducky-test-bin"
+
+    snapshot_before = _snapshot_test_tree(tests_dir)
+    start = time.perf_counter()
+    compile_stdout = ""
+    compile_stderr = ""
+    compile_rc = 0
+    try:
+        compile_stdout, compile_stderr, compile_rc = _run_command(
+            [sys.executable, str(bootstrap), str(rustc), "--edition", "2021", "--test", str(composed_path), "-o", str(test_bin)],
+            cwd=scratch_dir,
+            env=env,
+            timeout=rust_policy.wall_seconds,
+            max_output_bytes=rust_policy.max_output_bytes,
+        )
+    except subprocess.TimeoutExpired as exc:
+        compile_stdout = _text(exc.stdout)
+        compile_stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: compilation exceeded {rust_policy.wall_seconds}s"
+        compile_rc = 124
+    except OSError as exc:
+        compile_stdout = ""
+        compile_stderr = f"Could not start rustc: {exc}"
+        compile_rc = 127
+
+    if compile_rc != 0:
+        combined = compile_stderr or compile_stdout
+        failure = _compile_failure(
+            combined,
+            code_text=code_text,
+            parse_missing=parse_missing_rust,
+            defined=defined_rust_names(code_text),
+        )
+        return _finalize_driver_report(
+            label="Rust",
+            manifest=manifest,
+            summary=None,
+            compile_rc=1,
+            returncode=compile_rc,
+            failures=[failure],
+            stdout=compile_stdout,
+            stderr=compile_stderr,
+            start=start,
+            snapshot_before=snapshot_before,
+            tests_dir=tests_dir,
+            code_text=code_text,
+            code_redacted=code_redacted,
+            tutor_engine=tutor_engine,
+            attempt_number=attempt_number,
+            already_reported=True,
+        )
+
+    stdout = compile_stdout
+    stderr = compile_stderr
+    returncode = 1
+    try:
+        run_stdout, run_stderr, returncode = _run_command(
+            [str(test_bin)],
+            cwd=scratch_dir,
+            env=env,
+            timeout=rust_policy.wall_seconds,
+            max_output_bytes=rust_policy.max_output_bytes,
+        )
+        stdout += run_stdout
+        stderr += run_stderr
+    except subprocess.TimeoutExpired as exc:
+        stdout += _text(exc.stdout)
+        stderr = _text(exc.stderr) + f"\nDuckyTimeoutError: test run exceeded {rust_policy.wall_seconds}s"
+        returncode = 124
+    except OSError as exc:
+        stderr += f"\nCould not start test binary: {exc}"
+        returncode = 127
+
+    xml_text = libtest_output_to_junit_xml(stdout)
+    summary: PytestSummary | None = None
+    if xml_text is not None:
+        junit_xml_path = scratch_dir / "rust-results.xml"
+        junit_xml_path.write_text(xml_text, encoding="utf-8")
+        summary = _parse_pytest_junit(junit_xml_path)
+    # libtest exits non-zero when tests fail; failures travelled via XML.
+    effective_rc = 0 if summary is not None else returncode
+    return _finalize_driver_report(
+        label="Rust",
+        manifest=manifest,
+        summary=summary,
+        compile_rc=0,
+        returncode=effective_rc,
+        failures=[],
+        stdout=stdout,
+        stderr=stderr,
+        start=start,
+        snapshot_before=snapshot_before,
+        tests_dir=tests_dir,
+        code_text=code_text,
+        code_redacted=code_redacted,
+        tutor_engine=tutor_engine,
+        attempt_number=attempt_number,
+    )
+
+
 def run_pack(
     pack_path: str | Path,
     *,
@@ -1332,6 +1951,48 @@ def run_pack(
         # passed through them by accident (its SyntaxError is swallowed).
         if manifest.language == "java":
             return _run_java_grading(
+                work_dir=work_dir,
+                tests_dir=work_dir / "tests",
+                manifest=manifest,
+                policy=policy,
+                check_source=student_source if (enforce_ast and student_source) else None,
+                code_text=code_text,
+                tutor_engine=tutor_engine,
+                attempt_number=attempt_number,
+                scratch_dir=tmp_path,
+                bootstrap_dir=tmp_path,
+            )
+
+        # ── JavaScript/TypeScript, Go, and Rust packs ─────────────────
+        if manifest.language in ("javascript", "typescript"):
+            return _run_js_grading(
+                work_dir=work_dir,
+                tests_dir=work_dir / "tests",
+                manifest=manifest,
+                policy=policy,
+                check_source=student_source if (enforce_ast and student_source) else None,
+                code_text=code_text,
+                tutor_engine=tutor_engine,
+                attempt_number=attempt_number,
+                scratch_dir=tmp_path,
+                bootstrap_dir=tmp_path,
+                language=manifest.language,
+            )
+        if manifest.language == "go":
+            return _run_go_grading(
+                work_dir=work_dir,
+                tests_dir=work_dir / "tests",
+                manifest=manifest,
+                policy=policy,
+                check_source=student_source if (enforce_ast and student_source) else None,
+                code_text=code_text,
+                tutor_engine=tutor_engine,
+                attempt_number=attempt_number,
+                scratch_dir=tmp_path,
+                bootstrap_dir=tmp_path,
+            )
+        if manifest.language == "rust":
+            return _run_rust_grading(
                 work_dir=work_dir,
                 tests_dir=work_dir / "tests",
                 manifest=manifest,
@@ -1680,12 +2341,24 @@ def run_from_dir(
         if p.parent == work_dir and not p.name.startswith(".")
     )
     if not entry_files:
-        # No Python entry: fall back to a Java entry class file (teacher test
-        # classes end in Test.java and are never the entry point).
-        entry_files = sorted(
-            p for p in work_dir.glob("*.java")
-            if p.parent == work_dir and not p.name.startswith(".") and not p.name.endswith("Test.java")
+        # No Python entry: fall back to a driver-language entry file.
+        # Teacher test files are never the entry point: Java test classes
+        # end in Test.java, JS/TS tests are *.test.* / *.spec.*, and Go
+        # tests are *_test.go.
+        _entry_fallbacks = (
+            ("*.java", lambda n: not n.endswith("Test.java")),
+            ("*.js", lambda n: not n.endswith((".test.js", ".spec.js"))),
+            ("*.ts", lambda n: not n.endswith((".test.ts", ".spec.ts"))),
+            ("*.go", lambda n: not n.endswith("_test.go")),
+            ("*.rs", lambda n: True),
         )
+        for _pattern, _keep in _entry_fallbacks:
+            entry_files = sorted(
+                p for p in work_dir.glob(_pattern)
+                if p.parent == work_dir and not p.name.startswith(".") and _keep(p.name)
+            )
+            if entry_files:
+                break
     entry_file = entry_files[0].name if entry_files else ""
     entry_path = work_dir / entry_file if entry_file else None
 
@@ -1718,7 +2391,7 @@ def run_from_dir(
             tests_failed=1,
             stderr=f"No entry file found in {work_dir}",
             failures=[TestFailure(name="entry_file", diagnosis="runtime_error",
-                                  error=f"No .py or .java entry file in {work_dir}")],
+                                  error=f"No entry file (.py, .java, .js, .ts, .go, or .rs) in {work_dir}")],
         )
 
     try:
@@ -1731,19 +2404,28 @@ def run_from_dir(
         )
     code_redacted = redact_text(code_text, strip_comments=True)
 
-    # ── Java lessons in a plain directory take the Java path ───────────
-    if entry_path is not None and entry_path.suffix == ".java":
-        with tempfile.TemporaryDirectory(prefix="ducky_java_") as scratch:
-            return _run_java_grading(
+    # ── Non-Python lessons in a plain directory take their driver path ──
+    _dir_language_by_suffix = {
+        ".java": "java",
+        ".js": "javascript",
+        ".ts": "typescript",
+        ".go": "go",
+        ".rs": "rust",
+    }
+    if entry_path is not None and entry_path.suffix in _dir_language_by_suffix:
+        dir_language = _dir_language_by_suffix[entry_path.suffix]
+        with tempfile.TemporaryDirectory(prefix="ducky_driver_") as scratch:
+            dir_manifest = DuckyManifest(
+                lesson_id=_slugify_dirname(work_dir.name),
+                title=work_dir.name,
+                entry_file=entry_file,
+                language=dir_language,
+                test_command="",
+            )
+            driver_kwargs = dict(
                 work_dir=work_dir,
                 tests_dir=tests_dir,
-                manifest=DuckyManifest(
-                    lesson_id=_slugify_dirname(work_dir.name),
-                    title=work_dir.name,
-                    entry_file=entry_file,
-                    language="java",
-                    test_command="",
-                ),
+                manifest=dir_manifest,
                 policy=policy,
                 check_source=code_text if enforce_ast else None,
                 code_text=code_text,
@@ -1752,6 +2434,13 @@ def run_from_dir(
                 scratch_dir=Path(scratch),
                 bootstrap_dir=Path(scratch),
             )
+            if dir_language == "java":
+                return _run_java_grading(**driver_kwargs)
+            if dir_language in ("javascript", "typescript"):
+                return _run_js_grading(**driver_kwargs, language=dir_language)
+            if dir_language == "go":
+                return _run_go_grading(**driver_kwargs)
+            return _run_rust_grading(**driver_kwargs)
 
     # ── Sandbox layer 1: static AST allowlist ──────────────────────
     if enforce_ast:

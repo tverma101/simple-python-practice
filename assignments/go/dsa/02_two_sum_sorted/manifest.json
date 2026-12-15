@@ -1,0 +1,16 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "go_dsa.lesson_02_two_sum_sorted",
+  "title": "Two Sum Sorted",
+  "language": "go",
+  "track": "dsa",
+  "prerequisites": [],
+  "entry_file": "two_sum_sorted.go",
+  "test_command": "",
+  "concept_tags": [
+    "two_pointers",
+    "sorted_arrays",
+    "arrays"
+  ],
+  "diagnostic_cases": []
+}

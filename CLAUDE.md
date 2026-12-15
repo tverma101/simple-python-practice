@@ -72,6 +72,10 @@ src/ducky/           # Main source code
   student_client.py  # Client library for student-teacher communication
   runner.py          # Test runner with pytest integration
   pack.py            # .duckypack format (ZIP with manifest.json)
+  java_driver.py     # Java toolchain discovery + harness/JUnit parsing
+  js_driver.py       # JavaScript/TypeScript (Node) grading driver
+  go_driver.py       # Go toolchain + go test -json translation
+  rust_driver.py     # Rust toolchain + rustc --test composition
   config.py          # Configuration management
   llm_client.py      # LLM backend abstraction (Ollama, LM Studio, Gemini)
   tutor.py           # TutorEngine with hint generation
@@ -93,7 +97,7 @@ src/ducky/           # Main source code
   reports_dataset.py # Report dataset generation
   workflows.py       # Workflow management
 tests/               # pytest test suite (715+ tests)
-assignments/         # Example lesson folders
+assignments/         # Lessons by language/track (python, java, javascript, typescript, go, rust); see docs/CONTENT_LAYOUT.md + docs/LANGUAGES.md
 dist/                # Static release metadata (latest.json, install.sh). NOT the build output dir.
 downloads/           # build_student.sh output: ducky_student-<v>-py3-none-any.whl, ducky_student-v<v>.zip
 upload_to_r2.py      # Canonical R2 uploader (pure stdlib SigV4). --dry-run, --check
@@ -111,6 +115,17 @@ examples/            # Example packs and student submissions
 - **Linting:** ruff
 - **Testing:** pytest
 - **CI:** GitHub Actions (Python 3.10, 3.11 on ubuntu-latest)
+
+### Languages
+
+`SUPPORTED_LANGUAGES` in `pack.py`: python, java, javascript, typescript,
+go, rust. Each has a grading driver (pytest, `java_driver.py`,
+`js_driver.py`, `go_driver.py`, `rust_driver.py`) behind the same report
+shape. Lesson conventions per language (CommonJS JS/TS, erasable TS,
+`package main` Go tests, composed-file Rust) live in `docs/LANGUAGES.md`;
+layout in `docs/CONTENT_LAYOUT.md`. The four non-Python/Java languages each
+carry basics 3 + DSA 8 + one architecture showcase; Java carries basics 1 +
+DSA 8.
 
 ## Testing Workflow
 

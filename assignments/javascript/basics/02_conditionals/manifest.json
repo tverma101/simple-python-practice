@@ -1,0 +1,18 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "javascript_basics.lesson_02_conditionals",
+  "title": "Conditionals",
+  "language": "javascript",
+  "track": "basics",
+  "prerequisites": [
+    "javascript_basics.lesson_01_return_values"
+  ],
+  "entry_file": "lesson02.js",
+  "test_command": "",
+  "concept_tags": [
+    "conditionals",
+    "if_statements",
+    "booleans"
+  ],
+  "diagnostic_cases": []
+}

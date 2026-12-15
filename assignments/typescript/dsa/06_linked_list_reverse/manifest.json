@@ -1,0 +1,16 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "typescript_dsa.lesson_06_linked_list_reverse",
+  "title": "Reverse Linked List",
+  "language": "typescript",
+  "track": "dsa",
+  "prerequisites": [],
+  "entry_file": "linkedListReverse.ts",
+  "test_command": "",
+  "concept_tags": [
+    "linked_lists",
+    "pointers",
+    "pointers_reversal"
+  ],
+  "diagnostic_cases": []
+}

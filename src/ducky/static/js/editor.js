@@ -85,6 +85,8 @@ function resolveLanguage(explicit) {
   const lang = String(raw).trim().toLowerCase();
   if (lang === 'py' || lang === 'python' || lang === 'python3') return 'python';
   if (lang === 'java') return 'java';
+  if (lang === 'js' || lang === 'javascript') return 'javascript';
+  if (lang === 'ts' || lang === 'typescript') return 'typescript';
   return lang;
 }
 
@@ -118,6 +120,22 @@ export async function initEditor(initialText, languageHint) {
         const pythonMod = await import('@codemirror/lang-python');
         languageExt = [pythonMod.python()];
         editorLabel = 'Python code editor';
+      } else if (lang === 'javascript') {
+        const jsMod = await import('@codemirror/lang-javascript');
+        languageExt = [jsMod.javascript()];
+        editorLabel = 'JavaScript code editor';
+      } else if (lang === 'typescript') {
+        const jsMod = await import('@codemirror/lang-javascript');
+        languageExt = [jsMod.javascript({ typescript: true })];
+        editorLabel = 'TypeScript code editor';
+      } else if (lang === 'go') {
+        const goMod = await import('@codemirror/lang-go');
+        languageExt = [goMod.go()];
+        editorLabel = 'Go code editor';
+      } else if (lang === 'rust') {
+        const rustMod = await import('@codemirror/lang-rust');
+        languageExt = [rustMod.rust()];
+        editorLabel = 'Rust code editor';
       }
     } catch (err) {
       console.warn('editor language unavailable, continuing without highlighting:', err);

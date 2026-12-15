@@ -1,0 +1,16 @@
+{
+  "pack_version": "1.0",
+  "lesson_id": "javascript_dsa.lesson_03_reverse_string",
+  "title": "Reverse String",
+  "language": "javascript",
+  "track": "dsa",
+  "prerequisites": [],
+  "entry_file": "reverseString.js",
+  "test_command": "",
+  "concept_tags": [
+    "strings",
+    "two_pointers",
+    "arrays"
+  ],
+  "diagnostic_cases": []
+}
