@@ -118,7 +118,8 @@ def register_routes(router: Router, app: WebApp) -> Router:
         return Response.json(
             {
                 "ok": True,
-                "sandbox": app.security_summary(),
+                "sandbox": app.security_summary(request),
+                "code_execution_available": request.can_execute_code(),
                 "policy": app.policy.to_dict(),
             }
         )
@@ -266,8 +267,8 @@ def register_routes(router: Router, app: WebApp) -> Router:
             },
         )
 
-    router.add("POST", "/api/run", api_run, requires_code=True)
-    router.add("POST", "/api/grade", api_grade, requires_code=True)
+    router.add("POST", "/api/run", api_run, requires_code=True, requires_local_execution=True)
+    router.add("POST", "/api/grade", api_grade, requires_code=True, requires_local_execution=True)
     router.add("POST", "/api/draft", api_save_draft, requires_code=True)
     router.add("POST", "/api/sign-in", api_sign_in, requires_code=True)
     router.add("GET", "/api/draft/{slug}", api_load_draft, requires_code=True)
@@ -619,6 +620,6 @@ def _render(request: Request, app: WebApp, template: str, context: dict[str, Any
     from .webtemplate import render
 
     try:
-        return Response(render(template, context), content_type="text/html; charset=utf-8")
+        return Response(render(template, {**context, "code_execution_available": request.can_execute_code()}), content_type="text/html; charset=utf-8")
     except FileNotFoundError as exc:
         raise NotFound(f"No template {template!r}.") from exc

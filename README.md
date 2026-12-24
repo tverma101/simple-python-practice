@@ -8,9 +8,9 @@ cases.
 
 It is built for two people:
 
-* **A teacher** running a classroom. One machine serves the whole room over the
-  local network. Students get their own access code, so every run is
-  attributable to a person and one student cannot saturate the grader.
+* **A teacher** sharing a problem library with a classroom. One machine can serve
+  browsing and authenticated drafts over the local network. Remote code execution
+  is disabled until there is a hardened, separately isolated grading service.
 * **A student** practising. Problems are self-contained, grading is instant, and
   the practice server itself sends nothing anywhere. There is no account to
   create, no cloud service behind it, and no telemetry in it.
@@ -81,7 +81,8 @@ it starts.
 
 ## Issue access codes
 
-Running code requires an access code. Browsing a problem does not. Codes are
+Running trusted local code and saving drafts require an access code. Browsing a
+problem does not. Codes are
 issued per student rather than one per class, so a run can be attributed:
 
 ```bash
@@ -89,25 +90,26 @@ ducky access-codes c1 "Ada" "Bob" --class-name "Period 1"
 ```
 
 This creates the class if it does not exist, then prints one code per student.
-Hand them out individually — **anyone holding a code can run code on this
-machine.**
+Hand them out individually — codes are still secrets. An access code is not an
+isolation boundary and does not enable classroom grading.
 
 ## Run the server
 
 ```bash
-ducky web --allow-lan          # reachable from the classroom LAN
-ducky web --host 127.0.0.1    # this machine only
+ducky web                    # trusted local practice only (loopback)
+ducky web --allow-lan          # classroom browsing and drafts only
 ```
 
 The server listens on port 8765 by default and opens a browser on start. It
 prints the addresses students should use, and `/api/health` reports its status.
 
-**`--allow-lan` is deliberate and not a formality.** The default bind is
-`0.0.0.0`, which means every device on the network can reach a service that
-executes code. Rather than print a warning nobody reads, the server *refuses* to
-bind `0.0.0.0` unless you pass `--allow-lan`; that makes the exposure a decision
-you typed instead of a default you inherited. If you only want the machine in
-front of you, pass `--host 127.0.0.1` and no flag is required.
+**The default is direct loopback-only practice (`127.0.0.1`).** An explicit
+`--allow-lan` permits a LAN listener; every Run and Submit request is refused
+there, even when the caller has a valid code. An explicit non-loopback
+`--host` requires `--allow-lan`. On a LAN, students can browse and save drafts,
+then run trusted code on their own locally installed practice servers. Do not
+proxy or tunnel the loopback grader to another device. Classroom execution needs
+a separate, hardened runner; no such backend is provided here.
 
 Other flags: `--port`, `--content`, `--state`, `--classroom`, `--no-browser`.
 `--classroom` must point at the same database `ducky access-codes` wrote to, or
@@ -123,10 +125,8 @@ every code will be rejected for a reason that is not visible from the browser.
 | `/api/health` | Server status, plus what the sandbox claims to be enforcing |
 
 The sign-in exchanges an access code for a session cookie, so the code is typed
-once. Drafts are saved server-side per problem. Grading is rate limited per
-signed-in student, falling back to the client address for unauthenticated
-requests — a per-address budget would be wrong here, because every student on a
-classroom LAN shares one address. Host and Origin are checked, since a server on
+once. Drafts are saved server-side per problem. Local grading is rate limited per signed-in student, falling back to the
+client address for unauthenticated requests. Host and Origin are checked, since a server on
 `0.0.0.0` answers to any hostname and that is the shape a DNS-rebinding attack
 needs.
 

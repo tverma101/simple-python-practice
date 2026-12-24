@@ -1,7 +1,7 @@
 <h1 style="font-size:var(--text-2xl);margin:0 0 var(--space-2)">Simple Python Practice</h1>
 <p class="prose" style="color:var(--text-secondary)">
-  Pick a problem, write Python in the browser, and get told which tests failed
-  and why. Runs entirely on this machine.
+  Pick a problem and write Python in the browser.
+  {% if code_execution_available %}Run it locally and see which tests failed and why.{% else %}Save drafts here and test them on your own device.{% endif %}
 </p>
 <div style="display:flex;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-5)">
   <a class="btn btn--primary" href="/practice">Browse problems</a>
@@ -10,8 +10,9 @@
 <section style="margin-top:var(--space-7)">
   <h2 style="font-size:var(--text-lg)">Before you can run code</h2>
   <p class="prose" style="color:var(--text-secondary)">
-    Browsing is open. Running and submitting needs your access code, so that a
-    run is attributable and one machine cannot be used to saturate the grader.
+    Browsing is open. An access code lets you save drafts.
+    {% if code_execution_available %}Run and Submit are available for trusted local practice only.
+    {% else %}Code execution is disabled on this listener because the grader is not isolated.{% endif %}
   </p>
   <form id="signin" style="display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:flex-end">
     <div>
