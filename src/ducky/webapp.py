@@ -30,6 +30,7 @@ trusted LAN.
 
 from __future__ import annotations
 
+import functools
 import json
 import mimetypes
 import re
@@ -320,8 +321,13 @@ def _is_private_host(name: str) -> bool:
     return addr.is_private or addr.is_loopback or addr.is_link_local
 
 
-def _local_addresses() -> set[str]:
-    """Best-effort list of this machine's addresses."""
+@functools.lru_cache(maxsize=1)
+def _local_addresses() -> frozenset[str]:
+    """Best-effort list of this machine's addresses.
+
+    Looked up once per process: where the machine's own name does not resolve,
+    each lookup can block for many seconds before it fails.
+    """
     found: set[str] = set()
     try:
         import socket
@@ -330,7 +336,7 @@ def _local_addresses() -> set[str]:
             found.add(info[4][0])
     except OSError:
         pass
-    return found
+    return frozenset(found)
 
 
 # ── Static files ────────────────────────────────────────────────────

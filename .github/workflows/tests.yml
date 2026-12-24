@@ -1,8 +1,13 @@
 name: tests
 
+# Branches are tested through their pull request. Testing the push as well ran
+# every job twice for the same commit.
 on:
   push:
+    branches: [main]
+    tags: ["**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
