@@ -6,11 +6,9 @@ the README had no command that produced a page. This adds it, and the supporting
 commands to get a usable install going: create a class, issue per-student access
 codes, build the content store.
 
-The server binds ``0.0.0.0`` by default so anyone on the local network can open
-it. That is the requested behaviour and it is a real exposure, so the banner
-prints the addresses a student should share, the security posture in one line,
-and a pointer to ``docs/SECURITY_MODEL.md``. Read that before putting this on a
-network you do not control.
+The server binds loopback by default for trusted local practice. A LAN
+listener must be explicitly enabled and cannot execute student submissions;
+the runner has no hardened isolation boundary.
 """
 
 from __future__ import annotations
@@ -72,8 +70,8 @@ def add_parser(subparsers) -> None:
         description=__doc__,
     )
     parser.add_argument(
-        "--host", default="0.0.0.0",
-        help="interface to bind; 0.0.0.0 makes it reachable from the LAN",
+        "--host", default=None,
+        help="interface to bind (default loopback, or 0.0.0.0 with --allow-lan)",
     )
     parser.add_argument("--port", type=int, default=8765, help="port to listen on")
     parser.add_argument(
@@ -96,7 +94,7 @@ def add_parser(subparsers) -> None:
     )
     parser.add_argument(
         "--allow-lan", action="store_true",
-        help="required to bind 0.0.0.0; makes the LAN exposure explicit",
+        help="required for non-loopback binding; remote listeners do not run code",
     )
 
     codes = subparsers.add_parser(
@@ -144,17 +142,18 @@ def _serve(args: argparse.Namespace) -> int:
     app = build_app(content=store, classroom=classroom)
     app.attach_stores(state_dir)
 
-    lan = args.host not in ("127.0.0.1", "localhost", "::1")
+    host = args.host or ("0.0.0.0" if args.allow_lan else "127.0.0.1")
+    lan = host not in ("127.0.0.1", "localhost", "::1")
     if lan and not args.allow_lan:
         # Explicit, not a warning nobody reads. Binding 0.0.0.0 means any machine
         # on the network can reach a service that executes code.
         print(
-            "Refusing to bind 0.0.0.0 without --allow-lan.\n"
+            "Refusing to bind a non-loopback interface without --allow-lan.\n"
             "\n"
             "That makes this reachable by every device on the network, and it\n"
-            "runs student code on request. If that is what you want:\n"
+            "makes the problem library available (code execution is disabled).\n"
             "\n"
-            "  ducky web --allow-lan\n"
+            "  ducky web --host 0.0.0.0 --allow-lan\n"
             "\n"
             "For just this machine, use --host 127.0.0.1\n"
             "Read docs/SECURITY_MODEL.md first.",
@@ -163,13 +162,13 @@ def _serve(args: argparse.Namespace) -> int:
         return 2
 
     try:
-        server = serve(app, host=args.host, port=args.port)
+        server = serve(app, host=host, port=args.port)
     except OSError as exc:
-        print(f"could not bind {args.host}:{args.port} -- {exc}", file=sys.stderr)
+        print(f"could not bind {host}:{args.port} -- {exc}", file=sys.stderr)
         return 1
 
     port = server.server_address[1]
-    urls = local_addresses(port)
+    urls = local_addresses(port) if lan else [f"http://127.0.0.1:{port}"]
     print("Simple Python Practice  v0.5.2")
     print(f"  {store.count():,} verified problems")
     print()
@@ -177,11 +176,11 @@ def _serve(args: argparse.Namespace) -> int:
     for url in urls:
         print(f"    {url}")
     print()
-    print("  Before anyone can run code they need an access code. Issue them with:")
+    print("  An access code is required to save drafts or run trusted local code. Issue with:")
     print("    ducky access-codes <class-id> <name> [<name> ...] --class-name \"<name>\"")
     print()
     if lan:
-        print("  Bound to the LAN. Anyone here can browse; running code needs a code.")
+        print("  Bound to the LAN. Browsing and drafts are available; Run and Submit are disabled.")
     print("  Ctrl-C to stop.")
     try:
         if not args.no_browser:
@@ -219,6 +218,6 @@ def _issue_codes(args: argparse.Namespace) -> int:
         print(f"  {name:<20} {record['access_code']}")
 
     print()
-    print("Hand these out individually. A student signs in at / and can then run code.")
-    print("These are secrets: anyone holding one can run code on this machine.")
+    print("Hand these out individually. A student signs in at / to save drafts.")
+    print("Only trusted local practice can run code; codes are still secrets.")
     return 0

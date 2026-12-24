@@ -33,7 +33,7 @@
 }
 </script>
 </head>
-<body data-slug="{{ problem.slug }}" data-starter="{{ problem.starter_code }}">
+<body data-slug="{{ problem.slug }}" data-starter="{{ problem.starter_code }}" data-code-execution="{% if code_execution_available %}true{% else %}false{% endif %}">
 <a class="skip-link" href="#main">Skip to the editor</a>
 <main id="main" class="workspace">
 
@@ -132,7 +132,7 @@
              moves to it on submit. -->
         <div id="results-region" role="status" aria-live="polite" aria-atomic="true">
           <div class="empty">
-            <p>Run or submit your code to see results here.</p>
+            <p>{% if code_execution_available %}Run or submit your code to see results here.{% else %}Code execution is disabled on this listener.{% endif %}</p>
           </div>
         </div>
       </div>
@@ -145,11 +145,11 @@
       <h2 id="editor-label" style="font-size:var(--text-sm);margin:0">Your code</h2>
       <div class="topbar__spacer"></div>
       <button type="button" class="btn btn--ghost" id="reset">Reset</button>
-      <button type="button" class="btn" id="run"
+      <button type="button" class="btn" id="run" {% if code_execution_available %}{% else %}disabled{% endif %}
               title="Check your code against the sample tests only. Nothing is recorded.">
         Run samples
       </button>
-      <button type="button" class="btn btn--primary" id="submit"
+      <button type="button" class="btn btn--primary" id="submit" {% if code_execution_available %}{% else %}disabled{% endif %}
               title="Run every test, including the ones you cannot see, and record this as done.">
         Submit solution
       </button>
@@ -164,7 +164,7 @@
               autocorrect="off">{{ problem.starter_code }}</textarea>
 
     <div class="pane__head" style="border-top:1px solid var(--border-subtle);border-bottom:0">
-      <span id="grade-status" class="savestate" role="status" aria-live="polite"></span>
+      <span id="grade-status" class="savestate" role="status" aria-live="polite">{% if code_execution_available %}{% else %}Run and Submit are unavailable here. Use trusted local practice on this device; LAN execution needs an isolated runner.{% endif %}</span>
       <div class="topbar__spacer"></div>
       <button type="button" class="btn btn--ghost" id="cancel" hidden>Stop</button>
     </div>

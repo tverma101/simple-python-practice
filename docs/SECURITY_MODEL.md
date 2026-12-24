@@ -14,6 +14,12 @@ student who is curious, not a student who is attacking: someone exploring what
 they can reach. It is **not** a model for a public multi-tenant service. If you
 deploy this where strangers can submit code, this model does not hold and you
 need the container boundary described in [What this is not](#what-this-is-not).
+The web grader therefore runs only on a directly connected loopback listener,
+with no proxy headers and a valid access code. On any LAN listener both Run and
+Submit fail closed (including when reached through localhost). Browser mutations
+are also checked against the exact HTTP origin, including its port. Do not
+expose the loopback grader through a tunnel or proxy. LAN browsing and drafts
+remain available; access codes never override the execution boundary.
 
 ## The layers
 

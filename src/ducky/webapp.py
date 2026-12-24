@@ -7,29 +7,30 @@ the project holds runtime dependencies at zero and this keeps that true.
 Why the security shape is what it is
 ------------------------------------
 
-This server binds ``0.0.0.0`` so anyone on the local network can open it, and it
-runs student code on request. Those two facts together are the whole threat
-model, and they pull against each other:
+The default listener is loopback for trusted local practice. A LAN listener
+can share the problem library and drafts, but cannot run student code:
+there is no hardened isolation boundary.
 
 * **Browsing is open.** A student should be able to look at a problem without
   proving who they are. Read-only routes carry no credential.
-* **Running code needs a per-student access code.** Grading is the expensive and
-  abusable operation. Requiring a code means a classmate cannot anonymously
-  saturate the machine's CPU, and it means a run is attributable to a person.
+* **Running code needs a direct loopback connection and an access code.**
+  Grading is the expensive and abusable operation. Codes attribute runs but
+  cannot make untrusted remote execution safe.
   See :meth:`ducky.classroom.ClassroomDB.create_student`.
-* **Grading is rate limited per IP**, because an access code stops anonymous
-  abuse but not one student with a valid code submitting in a loop.
+* **Grading is rate limited per student**, with an IP fallback, because an
+  access code alone does not stop a loop of submissions.
 * **Host and Origin are checked**, because a server on ``0.0.0.0`` answers to any
   hostname, which is exactly the shape a DNS-rebinding attack needs. Without this
   a page on the internet could drive the grader through a student's browser.
 
 What this is not: a multi-tenant judge. See ``docs/SECURITY_MODEL.md`` for what
-the sandbox does and does not stop, and read that before exposing this beyond a
-trusted LAN.
+the sandbox does and does not stop. Never proxy or tunnel the local grader
+to another machine.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import re
@@ -88,6 +89,18 @@ class Request:
     body: bytes
     client_ip: str
     params: dict[str, str] = field(default_factory=dict)
+    # Set by the socket adapter, never by HTTP headers or request JSON.
+    bound_to_loopback: bool = False
+
+    def can_execute_code(self) -> bool:
+        """The current runner is not isolated. Only a direct loopback listener may execute."""
+        host = _host_name(self.header("host"))
+        # Common proxy headers are a sign that the peer IP is not the learner.
+        proxied = any(name in self.headers for name in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip"))
+        return (
+            self.bound_to_loopback and _is_loopback(self.client_ip)
+            and (host == "localhost" or _is_loopback(host)) and not proxied
+        )
 
     def json(self) -> dict[str, Any]:
         if not self.body:
@@ -182,6 +195,8 @@ class Route:
     regex: re.Pattern[str]
     #: Requires a valid per-student access code. Read-only browsing is open.
     requires_code: bool = False
+    #: May run student code, which is only safe for trusted local practice.
+    requires_local_execution: bool = False
 
     def match(self, path: str) -> dict[str, str] | None:
         found = self.regex.match(path)
@@ -199,6 +214,7 @@ class Router:
         handler: Callable[[Request], Response],
         *,
         requires_code: bool = False,
+        requires_local_execution: bool = False,
     ) -> None:
         regex = re.compile(
             "^" + _PARAM.sub(lambda m: f"(?P<{m.group(1)}>[^/]+)", pattern) + "$"
@@ -210,6 +226,7 @@ class Router:
                 handler=handler,
                 regex=regex,
                 requires_code=requires_code,
+                requires_local_execution=requires_local_execution,
             )
         )
 
@@ -295,11 +312,7 @@ class HostGuard:
         if not host_header:
             return False
         # Strip the port. IPv6 literals arrive as [::1]:8080.
-        name = host_header.strip().lower()
-        if name.startswith("["):
-            name = name[1:].split("]", 1)[0]
-        elif ":" in name:
-            name = name.rsplit(":", 1)[0]
+        name = _host_name(host_header)
         if name in self.allowed:
             return True
         # A LAN address we did not enumerate at startup, e.g. the machine got a
@@ -307,9 +320,46 @@ class HostGuard:
         # operator to restart the server.
         return _is_private_host(name)
 
+    @staticmethod
+    def check_origin(host_header: str, origin_header: str) -> bool:
+        """Refuse browser mutations from a different origin, including another port."""
+        if not origin_header:
+            return True  # Native clients may not send Origin.
+        try:
+            target = urllib.parse.urlsplit("http://" + host_header)
+            origin = urllib.parse.urlsplit(origin_header)
+            if (
+                target.username is not None or target.password is not None
+                or target.path or target.query or target.fragment
+                or origin.username is not None or origin.password is not None
+                or origin.path or origin.query or origin.fragment
+                or not target.hostname or not origin.hostname
+            ):
+                return False
+            return (
+                origin.scheme == "http"
+                and origin.hostname.lower() == target.hostname.lower()
+                and (origin.port or 80) == (target.port or 80)
+            )
+        except ValueError:
+            return False
+
+
+def _host_name(header: str) -> str:
+    name = header.strip().lower()
+    if name.startswith("["):
+        return name[1:].split("]", 1)[0]
+    return name.rsplit(":", 1)[0] if ":" in name else name
+
+
+def _is_loopback(name: str) -> bool:
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
 
 def _is_private_host(name: str) -> bool:
-    import ipaddress
 
     try:
         addr = ipaddress.ip_address(name)
@@ -499,6 +549,13 @@ class WebApp:
                 ),
             )
 
+        if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            if not self.host_guard.check_origin(request.header("host"), request.header("origin")) or request.header("sec-fetch-site") in ("same-site", "cross-site"):
+                return Response.problem(
+                    HTTPStatus.FORBIDDEN, "Cross-origin mutations are not allowed.",
+                    detail="cross_origin_request",
+                )
+
         route, params, path_known = self.router.route(request.method, request.path)
         if route is None:
             if path_known:
@@ -511,6 +568,13 @@ class WebApp:
             if served is not None:
                 return served
             return Response.problem(HTTPStatus.NOT_FOUND, "Not found", detail=request.path)
+
+        if route.requires_local_execution and not request.can_execute_code():
+            return Response.problem(
+                HTTPStatus.FORBIDDEN,
+                "Code execution is available only in direct local practice.",
+                detail="remote_execution_disabled",
+            )
 
         request.params = params
         try:
@@ -547,13 +611,13 @@ class WebApp:
         """Record an operator-facing problem the student cannot act on."""
         self.warnings.append(message)
 
-    def security_summary(self) -> str:
-        """What this server is and is not, in one block. Used by /api/security."""
+    def security_summary(self, request: Request) -> str:
+        """Report the execution policy that applies to this connection."""
+        scope = "trusted local practice; access code required" if request.can_execute_code() else "disabled; no isolated classroom runner"
         return (
             f"sandbox: {describe_policy(self.policy)}\n"
-            f"binds: 0.0.0.0 (reachable from the local network)\n"
             f"browsing: open, no credential\n"
-            f"code execution: requires a per-student access code\n"
+            f"code execution: {scope}\n"
             f"grade limit: {self.grade_limiter.limit} per "
             f"{self.grade_limiter.window}s per client\n"
         )
@@ -631,6 +695,7 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                 headers={k.lower(): v for k, v in self.headers.items()},
                 body=body,
                 client_ip=self.client_address[0] if self.client_address else "",
+                bound_to_loopback=_is_loopback(self.server.server_address[0]),
             )
             try:
                 response = app.handle(request)
@@ -674,7 +739,7 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
 def serve(
     app: WebApp,
     *,
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     port: int = 8765,
 ) -> ThreadingHTTPServer:
     """Bind and start. Returns the server so a caller can read the real port."""

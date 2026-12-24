@@ -82,7 +82,8 @@ def _request(app: WebApp, method: str, path: str, **kwargs):
         query=kwargs.pop("query", {}),
         headers=headers,
         body=body,
-        client_ip=kwargs.pop("ip", "10.0.0.5"),
+        client_ip=kwargs.pop("ip", "127.0.0.5"),
+        bound_to_loopback=kwargs.pop("bound_to_loopback", True),
     )
     return app.handle(request)
 
@@ -113,6 +114,92 @@ class TestHostGuard:
         """Even a known path must not be served to an unrecognised Host."""
         response = _request(app, "GET", "/api/health", headers={"host": "evil.test"})
         assert response.status == 403
+
+
+class TestLocalExecutionOnly:
+    @staticmethod
+    def submit(app, route, **context):
+        headers = {"x-ducky-access-code": "222222222", **context.pop("headers", {})}
+        return _request(app, "POST", route, body=b'{"slug":"hello","code":"def greet(name): return name"}', headers=headers, **context)
+
+    @pytest.mark.parametrize("route", ("/api/run", "/api/grade"))
+    def test_remote_execution_is_blocked_before_grader(self, app, monkeypatch, route):
+        def must_not_execute(*_args, **_kwargs):
+            pytest.fail("student code reached the host grader")
+        monkeypatch.setattr("ducky.routes.verify_problem", must_not_execute)
+        for context in (
+            {"ip": "192.168.1.42", "headers": {"x-forwarded-for": "127.0.0.1"}},
+            {"bound_to_loopback": False, "ip": "127.0.0.1"},
+            {"headers": {"forwarded": "for=192.168.1.42"}},
+            {"headers": {"host": "192.168.1.10:8765"}},
+        ):
+            response = self.submit(app, route, **context)
+            assert response.status == 403
+            assert json.loads(response.body)["detail"] == "remote_execution_disabled"
+
+    def test_wildcard_listener_is_browse_only_even_from_loopback(self, app, monkeypatch):
+        def must_not_execute(*_args, **_kwargs):
+            pytest.fail("student code reached the host grader")
+        monkeypatch.setattr("ducky.routes.verify_problem", must_not_execute)
+        server = serve(app, host="0.0.0.0", port=0)
+        try:
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            with urllib.request.urlopen(base + "/api/health", timeout=5) as response:
+                assert json.load(response)["code_execution_available"] is False
+            with urllib.request.urlopen(base + "/p/hello", timeout=5) as response:
+                body = response.read().decode()
+                assert 'data-code-execution="false"' in body
+                assert 'id="run" disabled' in body
+                assert 'id="submit" disabled' in body
+                assert "Run and Submit are unavailable" in body
+            for route in ("/api/run", "/api/grade"):
+                request = urllib.request.Request(
+                    base + route, method="POST",
+                    data=b'{"slug":"hello","code":"def greet(name): return name"}',
+                    headers={"x-ducky-access-code": "222222222", "Content-Type": "application/json"},
+                )
+                with pytest.raises(urllib.error.HTTPError) as failed:
+                    urllib.request.urlopen(request, timeout=5)
+                assert failed.value.code == 403
+                assert json.load(failed.value)["detail"] == "remote_execution_disabled"
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_cross_origin_same_site_cookie_cannot_reach_local_grader(self, app, monkeypatch):
+        def must_not_execute(*_args, **_kwargs):
+            pytest.fail("cross-origin submission reached the grader")
+        monkeypatch.setattr("ducky.routes.verify_problem", must_not_execute)
+        session = app.start_session(dict(app.classroom.get_student_by_code("222222222")))
+        # A browser can send JSON as a simple text/plain cross-origin POST.
+        # SameSite=Strict protects against other sites, not a different port at
+        # the same localhost site. The request's own Origin must be checked.
+        for headers in (
+            {"origin": "http://127.0.0.1:9999"},
+            {"origin": "null"},
+            {"sec-fetch-site": "same-site"},
+        ):
+            response = _request(
+                app, "POST", "/api/grade",
+                headers={"cookie": f"ducky_session={session}", "content-type": "text/plain", **headers},
+                body=b'{"slug":"hello","code":"def greet(name): return name"}',
+            )
+            assert response.status == 403
+            assert json.loads(response.body)["detail"] == "cross_origin_request"
+
+    def test_same_origin_browser_can_authenticate(self, app):
+        response = _request(
+            app, "POST", "/api/sign-in",
+            headers={"origin": "http://127.0.0.1:8765", "sec-fetch-site": "same-origin"},
+            body=b'{"access_code":"222222222"}',
+        )
+        assert response.status == 200
+
+    def test_direct_local_ui_and_health_keep_execution(self, app):
+        response = _request(app, "GET", "/p/hello")
+        assert b'data-code-execution="true"' in response.body
+        assert b'id="run" disabled' not in response.body
+        assert json.loads(_request(app, "GET", "/api/health").body)["code_execution_available"] is True
 
 
 # ── access codes ────────────────────────────────────────────────────
@@ -259,7 +346,7 @@ class TestRateLimit:
             b'{"slug":"hello","code":"def greet(name):\\n    return 1\\n"}',
         ]
         statuses = [
-            _request(instance, "POST", "/api/grade", body=c, ip="10.0.0.9",
+            _request(instance, "POST", "/api/grade", body=c, ip="127.0.0.9",
                      headers={"x-ducky-access-code": "222222222"}).status
             for c in codes
         ]
@@ -286,9 +373,9 @@ class TestRateLimit:
 
         payload = b'{"slug":"hello","code":"x"}'
         # Same address, different students: each gets their own first run.
-        first = _request(instance, "POST", "/api/grade", body=payload, ip="10.0.0.1",
+        first = _request(instance, "POST", "/api/grade", body=payload, ip="127.0.0.1",
                          headers={"x-ducky-access-code": "222222222"}).status
-        second = _request(instance, "POST", "/api/grade", body=payload, ip="10.0.0.1",
+        second = _request(instance, "POST", "/api/grade", body=payload, ip="127.0.0.1",
                           headers={"x-ducky-access-code": "333333333"}).status
         assert first == 200 and second == 200
 
@@ -306,12 +393,12 @@ class TestRateLimit:
         payload = b'{"slug":"hello","code":"x"}'
         headers = {"x-ducky-access-code": "222222222"}
         assert _request(instance, "POST", "/api/grade", body=payload,
-                        ip="10.0.0.1", headers=headers).status == 200
+                        ip="127.0.0.1", headers=headers).status == 200
         # Same student, different address: still the same budget.
         assert _request(instance, "POST", "/api/grade", body=payload,
-                        ip="10.0.0.9", headers=headers).status == 429
+                        ip="127.0.0.9", headers=headers).status == 429
         # A classmate is unaffected.
-        assert _request(instance, "POST", "/api/grade", body=payload, ip="10.0.0.9",
+        assert _request(instance, "POST", "/api/grade", body=payload, ip="127.0.0.9",
                         headers={"x-ducky-access-code": "333333333"}).status == 200
 
     def test_browsing_is_never_rate_limited(self, app):

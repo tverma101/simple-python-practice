@@ -9,6 +9,7 @@ import { authHeaders, hasCode, initSignIn } from './app.js';
 
 const SLUG = document.body.dataset.slug;
 const STARTER = document.body.dataset.starter || '';
+const CODE_EXECUTION_AVAILABLE = document.body.dataset.codeExecution === 'true';
 
 /* ---- 1. Tabs: keyboard-complete, and results are announced + focused ----
  *
@@ -139,14 +140,15 @@ let inFlight = null;
 function setBusy(busy) {
   [runButton, submitButton, resetButton].forEach((b) => {
     if (!b) return;
-    b.disabled = busy;
-    b.setAttribute('aria-disabled', String(busy));
+    const disabled = busy || (!CODE_EXECUTION_AVAILABLE && b !== resetButton);
+    b.disabled = disabled;
+    b.setAttribute('aria-disabled', String(disabled));
   });
   if (cancelButton) cancelButton.hidden = !busy;
 }
 
 async function grade(mode) {
-  if (inFlight) return;
+  if (inFlight || !CODE_EXECUTION_AVAILABLE) return;
   const controller = new AbortController();
   inFlight = controller;
   setBusy(true);
@@ -174,6 +176,13 @@ async function grade(mode) {
         ? 'That access code was not accepted. Enter a current one here.'
         : 'Enter your access code to run code.');
       return;
+    }
+    if (response.status === 403) {
+      const denied = await response.json().catch(() => ({}));
+      if (denied.detail === "remote_execution_disabled") {
+        renderNotice('error', 'Code execution is disabled here. Use trusted local practice.');
+        return;
+      }
     }
     if (response.status === 429) {
       renderNotice('warn', 'Too many runs in a row. Wait a moment and try again.');
