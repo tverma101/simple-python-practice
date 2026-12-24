@@ -20,7 +20,7 @@ from ducky.classroom import ClassroomDB
 from ducky.content import ContentStatus, ProblemSpec, TestCase, parse_test_case
 from ducky.contentstore import Verdict, build_store
 from ducky.sandbox import SandboxPolicy
-from ducky.webapp import WebApp, _parse_cookies, serve
+from ducky.webapp import STATIC_ROOT, WebApp, _parse_cookies, serve
 
 # ── fixtures ────────────────────────────────────────────────────────
 
@@ -626,13 +626,37 @@ class TestStaticAssets:
         "/static/vendor/cm/lang-python.js",
     ]
 
-    def test_every_referenced_asset_is_served(self, app, tmp_path):
-        # A real static tree, since the app is served from one.
-        from pathlib import Path
+    def test_default_app_serves_pages_and_all_editor_modules(self, store, classroom):
+        from ducky.routes import build_app
 
-        root = Path(__file__).resolve().parent.parent / "static"
-        assert root.is_dir(), "the shipped static tree is missing"
-        app.static.root = root.resolve()
+        # No checkout-relative asset override: this must work from a wheel.
+        app = build_app(content=store, classroom=classroom)
+        server = serve(app, host="127.0.0.1", port=0)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def fetch(path):
+            with urllib.request.urlopen(base + path, timeout=10) as response:
+                assert response.status == 200, path
+                return response.read()
+
+        try:
+            assert b"Simple Python Practice" in fetch("/")
+            assert b"Search titles" in fetch("/practice")
+            problem = fetch("/p/hello").decode()
+            imports = re.search(r'<script type="importmap">(.*?)</script>', problem, re.DOTALL)
+            assert imports is not None
+            module_urls = json.loads(imports.group(1))["imports"].values()
+            assert module_urls
+            for asset in set(self.ASSETS) | set(module_urls):
+                assert fetch(asset), asset
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_every_referenced_asset_is_served(self, app):
+        # Exercise the installed package location, not a checkout-relative path.
+        assert STATIC_ROOT.is_dir(), "the shipped static tree is missing"
+        app.static.root = STATIC_ROOT.resolve()
         for asset in self.ASSETS:
             assert app.static.resolve(asset) is not None, f"{asset} does not resolve"
             served = app.static.serve(asset)
@@ -641,11 +665,7 @@ class TestStaticAssets:
             assert len(served.body) > 0
 
     def test_assets_are_served_over_http(self, app):
-        from pathlib import Path
-
-        from ducky.webapp import serve
-
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = STATIC_ROOT.resolve()
         server = serve(app, host="127.0.0.1", port=0)
         port = server.server_address[1]
         try:
@@ -666,16 +686,12 @@ class TestStaticAssets:
 
     def test_javascript_is_served_with_a_script_content_type(self, app):
         """A wrong MIME type makes the browser refuse to execute the module."""
-        from pathlib import Path
-
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = STATIC_ROOT.resolve()
         served = app.static.serve("/static/js/problem.js")
         assert "javascript" in served.content_type
 
     def test_traversal_is_still_refused_after_prefix_stripping(self, app):
-        from pathlib import Path
-
-        app.static.root = (Path(__file__).resolve().parent.parent / "static").resolve()
+        app.static.root = STATIC_ROOT.resolve()
         for attempt in (
             "/static/../../etc/passwd",
             "/static/../pyproject.toml",

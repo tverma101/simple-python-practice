@@ -57,7 +57,7 @@ __all__ = [
     "create_app",
 ]
 
-STATIC_ROOT = Path(__file__).resolve().parent.parent.parent / "static"
+STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
 #: Grading is the only expensive operation, so it is the only rate limited one.
 #: Generous enough that a student can iterate, tight enough that a loop cannot
