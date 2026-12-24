@@ -15,11 +15,13 @@ It is built for two people:
   the practice server itself sends nothing anywhere. There is no account to
   create, no cloud service behind it, and no telemetry in it.
 
-  Two honest caveats. The installed package checks a release manifest over the
-  network on launch so the auto-updater can work; that belongs to the `ducky`
-  distribution, not to the practice server. There is no CLI flag for it — set
-  `"auto_update_app": false` in `~/.ducky/config.json` to stop it. And the
-  hinting code in the wider `ducky` package can talk to a local Ollama/LM Studio
+  Two honest caveats. The separate student package checks its release manifest
+  over the network on launch; set `"auto_update_app": false` in
+  `~/.ducky/config.json` to stop it. Full/teacher installations do not
+  self-update: update them using the original package manager because only
+  student artifacts are published on the in-app distribution channel. An
+  explicit `--force-live` version check contacts GitHub but cannot install
+  anything. The hinting code in the wider `ducky` package can talk to a local Ollama/LM Studio
   or a hosted model if you configure it; the practice server does not use it.
 
 ## What it is not

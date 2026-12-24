@@ -104,6 +104,11 @@ class SettingsMenuMixin:
             input("\n  Press Enter...")
             return
 
+        if result.get("notice"):
+            info(result["notice"])
+            input("\n  Press Enter...")
+            return
+
         if not result["update_available"]:
             success(f"You're up to date (v{result['current_version']})")
             input("\n  Press Enter...")
@@ -120,6 +125,8 @@ class SettingsMenuMixin:
             install_result = download_and_install(
                 result["download_url"],
                 expected_sha256=result.get("sha256", ""),
+                expected_version=result.get("latest_version", ""),
+                expected_build_id=result.get("latest_build_id", ""),
             )
             if install_result["ok"]:
                 success(install_result["message"])

@@ -39,7 +39,7 @@ src/ducky/function_detector.py   # Function signature mismatch detection
 src/ducky/llm_client.py          # LLM backends (Ollama, LM Studio, Gemini)
 src/ducky/reports.py             # Report storage and rendering
 src/ducky/progress.py            # Progress tracking (SQLite)
-src/ducky/self_update.py         # Auto-update via GitHub + R2
+src/ducky/self_update.py         # Student-only updates verified against R2 manifest
 src/ducky/workspace.py           # Workspace management
 src/ducky/editor.py              # VS Code detection and file opening
 src/ducky/display.py             # Display utilities

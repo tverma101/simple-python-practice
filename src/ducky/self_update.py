@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
@@ -27,12 +28,12 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# ── Update sources (checked in order) ────────────────────────────────
+# ── Update sources ───────────────────────────────────────────────────
 
-# Primary: GitHub releases API
+# GitHub release checks are diagnostic only; no installable metadata.
 GITHUB_API_RELEASES = "https://api.github.com/repos/{owner}/{repo}/releases/latest"
 
-# Fallback: R2 with latest.json
+# R2 publishes only the student edition.
 R2_BASE_URL = "https://pub-be8cbd81214d42469aa45b91d710100b.r2.dev"
 R2_LATEST_JSON = f"{R2_BASE_URL}/latest.json"
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -72,62 +73,45 @@ def _get_github_repo() -> tuple[str, str]:
     return owner, repo
 
 
-def _check_github_release(owner: str, repo: str) -> dict[str, Any] | None:
-    """Query GitHub releases API for the latest version.
-
-    Returns None on failure, or a dict with version, download_url, release_notes.
-    """
-    url = GITHUB_API_RELEASES.format(owner=owner, repo=repo)
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "ducky-selfupdate"},
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except Exception:
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Even an intermediate foreign hop is outside the authorized channel.
         return None
 
-    tag = data.get("tag_name", "")
-    version = tag.lstrip("v")
 
-    if not version:
-        return None
-
-    # Find the .whl or source archive
-    download_url = data.get("zipball_url", "")
-    for asset in data.get("assets", []):
-        name = asset.get("name", "")
-        if name.endswith(".whl") or name.endswith(".tar.gz"):
-            download_url = asset.get("browser_download_url", download_url)
-            break
-
-    return {
-        "version": version,
-        "download_url": download_url,
-        "release_notes": data.get("body", "")[:500] if data.get("body") else "",
-        "sha256": "",
-    }
+def _open_student_url(request: urllib.request.Request, *, timeout: int):
+    return urllib.request.build_opener(_RejectRedirects()).open(request, timeout=timeout)
 
 
-def _check_r2_latest(*, strict: bool = False) -> dict[str, Any] | None:
-    """Fallback: check R2 for latest.json.
+def _student_release_valid(version: Any, build_id: Any, url: Any, digest: Any) -> bool:
+    """The student manifest must identify one immutable, checksummed artifact."""
+    if not (
+        isinstance(version, str) and re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version)
+        and isinstance(build_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id)
+        and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+    ):
+        return False
+    return url == f"{R2_BASE_URL.rstrip('/')}/releases/v{version}-{build_id}/ducky_student-v{version}.zip"
 
-    Student builds use strict validation because their public channel must
-    contain a student-only, immutable, checksum-verifiable archive. The full
-    build keeps the older permissive fallback contract for compatibility with
-    existing development mirrors.
-    """
+
+def _new_student_release(version: str, build_id: str) -> bool:
+    remote = _version_tuple(version)
+    local = _version_tuple(__version__)
+    return remote > local or (remote == local and build_id != __build_id__)
+
+
+def _check_r2_latest() -> dict[str, Any] | None:
+    """The only published installer is the student channel, not the full edition."""
     try:
         req = urllib.request.Request(
             R2_LATEST_JSON,
             headers={"Accept": "application/json", "User-Agent": "ducky-selfupdate"},
         )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            content_length = ""
+        with _open_student_url(req, timeout=10) as response:
+            if response.geturl() != R2_LATEST_JSON:
+                return None
             headers = getattr(response, "headers", None)
-            if headers is not None and hasattr(headers, "get"):
-                content_length = headers.get("Content-Length", "") or ""
+            content_length = headers.get("Content-Length", "") if headers is not None else ""
             if content_length and int(content_length) > MAX_MANIFEST_BYTES:
                 return None
             raw = response.read(MAX_MANIFEST_BYTES + 1)
@@ -137,43 +121,28 @@ def _check_r2_latest(*, strict: bool = False) -> dict[str, Any] | None:
     except Exception:
         return None
 
-    download_url = data.get("download_url", "") or data.get("zip_url", "")
-    if strict and (
-        data.get("build_type") != "student"
-        or not isinstance(download_url, str)
-        or not download_url.startswith(R2_BASE_URL.rstrip("/") + "/")
-        or "/releases/" not in download_url
-        or not download_url.endswith(".zip")
-        or download_url.endswith("/student-latest.zip")
-        or not re.fullmatch(r"[0-9a-fA-F]{64}", str(data.get("sha256", "")))
-    ):
+    if not isinstance(data, dict) or data.get("build_type") != "student":
         return None
-
+    url = data.get("download_url", "")
+    version = data.get("version", "")
+    build_id = data.get("build_id", "")
+    digest = data.get("sha256", "")
+    if not _student_release_valid(version, build_id, url, digest):
+        return None
     return {
-        "version": data.get("version", __version__),
-        "build_id": data.get("build_id", ""),
-        "download_url": download_url,
+        "version": version,
+        "build_id": build_id,
+        "download_url": url,
         "release_notes": data.get("release_notes", ""),
-        "sha256": data.get("sha256", ""),
+        "sha256": digest,
     }
 
 
 def check_for_update(*, force: bool = False) -> dict[str, Any]:
-    """Check GitHub (primary) then R2 (fallback) for updates.
+    """Offer an installable update only for the student edition.
 
-    When ``force=True``, delegates to :func:`force_check_update` which
-    always queries GitHub live and never falls back to R2.
-
-    Returns:
-        {
-            "update_available": bool,
-            "current_version": str,
-            "latest_version": str,
-            "download_url": str,
-            "release_notes": str,
-            "sha256": str,
-            "error": str | None,
-        }
+    GitHub version discovery is diagnostic, not authorization to install an
+    unrelated student ZIP. Full installations must use their package manager.
     """
     if force:
         return force_check_update()
@@ -189,78 +158,23 @@ def check_for_update(*, force: bool = False) -> dict[str, Any]:
         "sha256": "",
         "error": None,
     }
-
-    # Student artifacts have their own release channel.  Do not let a student
-    # install a teacher/source build simply because GitHub has a newer tag.
-    if __build_type__ == "student":
-        info = _check_r2_latest(strict=True)
-        if info is None:
-            result["error"] = "Could not reach the student release server"
-            return result
-        result["latest_version"] = info.get("version", __version__)
-        result["latest_build_id"] = info.get("build_id", "")
-        result["download_url"] = info.get("download_url", "")
-        result["release_notes"] = info.get("release_notes", "")
-        result["sha256"] = info.get("sha256", "")
-        try:
-            local = _version_tuple(__version__)
-            remote = _version_tuple(result["latest_version"])
-            version_newer = remote > local
-            # A rebuilt artifact with the SAME version can carry fixes; surface
-            # it as an update only when the version is not older than installed.
-            # Without the equality guard, a stale/rolled-back latest.json with a
-            # different build fingerprint would offer students a DOWNgrade.
-            same_or_newer = version_newer or remote == local
-            build_newer = bool(
-                same_or_newer
-                and result["latest_build_id"]
-                and result["latest_build_id"] != __build_id__
-            )
-            result["update_available"] = bool(
-                result["download_url"] and (version_newer or build_newer)
-            )
-        except (ValueError, TypeError):
-            result["update_available"] = False
+    if __build_type__ != "student":
+        result["notice"] = "In-app updates are unavailable for the full edition. Update with your original package manager."
         return result
 
-    owner, repo = _get_github_repo()
-
-    # Version authority: GitHub releases (primary) → R2 latest.json (fallback).
-    info = None
-    if owner and repo:
-        info = _check_github_release(owner, repo)
+    info = _check_r2_latest()
     if info is None:
-        info = _check_r2_latest()
-    if info is None:
-        result["error"] = "Could not reach any update server"
+        result["error"] = "Could not find a verified student release manifest"
         return result
-
-    # Download URL must come from R2 (the canonical distribution), NEVER the
-    # GitHub asset URL. A GitHub release's .whl/zipball points at a layout
-    # download_and_install() cannot consume (no src/ducky / .tar.gz), which made
-    # every auto-update silently fail. latest.json carries the installable
-    # ducky_student-v<v>.zip URL (see CLAUDE.md distribution contract).
-    r2 = _check_r2_latest()
-    download_url = (r2 or {}).get("download_url", "") if r2 else ""
-    sha256 = (r2 or {}).get("sha256", "") if r2 else ""
-
-    result["latest_version"] = info["version"]
-    result["download_url"] = download_url
-    result["release_notes"] = info.get("release_notes", "") or (r2 or {}).get("release_notes", "")
-    result["sha256"] = sha256
-
-    try:
-        local = _version_tuple(__version__)
-        remote = _version_tuple(result["latest_version"])
-        version_newer = remote > local
-    except (ValueError, TypeError):
-        version_newer = False
-
-    # Only surface an update when there is an installable download. The download
-    # URL comes exclusively from R2; if it's missing (R2 unreachable) we cannot
-    # actually perform the update, so we must not claim one is available.
-    result["update_available"] = bool(version_newer and result["download_url"])
-
+    version, build_id = info["version"], info["build_id"]
+    result.update(
+        latest_version=version,
+        latest_build_id=build_id,
+        download_url=info["download_url"],
+        release_notes=info["release_notes"],
+        sha256=info["sha256"],
+        update_available=_new_student_release(version, build_id),
+    )
     return result
 
 
@@ -351,34 +265,37 @@ def force_check_update(
         result["error"] = "No version found in GitHub release data"
         return result
 
-    download_url = data.get("zipball_url", "")
-    for asset in data.get("assets", []):
-        name = asset.get("name", "")
-        if name.endswith(".whl") or name.endswith(".tar.gz"):
-            download_url = asset.get("browser_download_url", download_url)
-            break
-
     result["latest_version"] = version
-    result["download_url"] = download_url
     result["release_notes"] = (data.get("body", "") or "")[:500]
-
-    try:
-        local = _version_tuple(__version__)
-        remote = _version_tuple(version)
-        result["update_available"] = remote > local
-    except (ValueError, TypeError):
-        result["update_available"] = False
-
+    # This check is deliberately diagnostic. GitHub version/asset metadata
+    # does not establish the student artifact's edition or checksum.
+    result["notice"] = (
+        f"GitHub reports v{version}. This is a version check only; "
+        "use the student release channel or your original package manager to update."
+    )
     return result
 
 
-def download_and_install(download_url: str, expected_sha256: str = "") -> dict[str, Any]:
+def download_and_install(
+    download_url: str, expected_sha256: str = "", *,
+    expected_version: str = "", expected_build_id: str = "",
+) -> dict[str, Any]:
     """Download ZIP from R2 to a temp directory, verify, and install.
 
     Returns:
         {"ok": bool, "message": str, "version": str, "error": str | None}
     """
     result = {"ok": False, "message": "", "version": "", "error": None}
+
+    if __build_type__ != "student":
+        result["error"] = "In-app installation is unavailable for the full edition"
+        return result
+    if not _student_release_valid(expected_version, expected_build_id, download_url, expected_sha256):
+        result["error"] = "Student update metadata is incomplete or invalid"
+        return result
+    if not _new_student_release(expected_version, expected_build_id):
+        result["error"] = "Student update is not newer than the installed release"
+        return result
 
     try:
         with tempfile.TemporaryDirectory(prefix="ducky-update-") as tmp_dir:
@@ -389,7 +306,10 @@ def download_and_install(download_url: str, expected_sha256: str = "") -> dict[s
                 download_url,
                 headers={"User-Agent": "ducky-selfupdate/0.1"},
             )
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with _open_student_url(req, timeout=60) as response:
+                if response.geturl() != download_url:
+                    result["error"] = "Student update download redirected"
+                    return result
                 content_length = ""
                 headers = getattr(response, "headers", None)
                 if headers is not None and hasattr(headers, "get"):
@@ -412,11 +332,10 @@ def download_and_install(download_url: str, expected_sha256: str = "") -> dict[s
                             return result
                         output.write(chunk)
 
-            if expected_sha256:
-                actual_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-                if actual_sha != expected_sha256:
-                    result["error"] = f"SHA256 mismatch: expected {expected_sha256[:16]}..., got {actual_sha[:16]}..."
-                    return result
+            actual_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+            if actual_sha != expected_sha256.lower():
+                result["error"] = f"SHA256 mismatch: expected {expected_sha256[:16]}..., got {actual_sha[:16]}..."
+                return result
 
             with zipfile.ZipFile(zip_path, "r") as zf:
                 extract_dir = tmp_path / "extracted"
@@ -451,28 +370,44 @@ def download_and_install(download_url: str, expected_sha256: str = "") -> dict[s
                 result["error"] = "Could not find ducky package in downloaded ZIP"
                 return result
 
-            init_text = (ducky_pkg / "__init__.py").read_text(encoding="utf-8")
-            for line in init_text.splitlines():
-                if line.startswith("__version__"):
-                    result["version"] = line.split("=")[1].strip().strip('"').strip("'")
-                    break
+            # Inspect, never import or execute, the archive's release metadata.
+            # The build script stamps all three static assignments.
+            init = ast.parse((ducky_pkg / "__init__.py").read_text(encoding="utf-8"))
+            expected = {
+                "__version__": expected_version + "s",
+                "__build_type__": "student",
+                "__build_id__": expected_build_id,
+            }
+            actual: dict[str, list[Any]] = {key: [] for key in expected}
+            for node in init.body:
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id in actual:
+                            actual[target.id].append(ast.literal_eval(node.value))
+            if any(actual[key] != [value] for key, value in expected.items()):
+                result["error"] = "Student update archive metadata does not match its manifest (edition, version or build)"
+                return result
+            result["version"] = expected["__version__"]
 
             current_pkg = Path(__file__).parent  # src/ducky/
             backup_path = current_pkg.parent / "ducky.bak"
 
-            if backup_path.exists():
-                shutil.rmtree(backup_path)
-            shutil.copytree(current_pkg, backup_path)
-
-            shutil.rmtree(current_pkg)
-            try:
-                shutil.copytree(ducky_pkg, current_pkg)
-            except Exception:
-                # Auto-rollback: restore from backup
+            # Prepare the replacement on the installation filesystem before
+            # touching the current package. A partial copy or full disk here
+            # leaves the original intact. Only directory renames commit it.
+            with tempfile.TemporaryDirectory(prefix=".ducky-update-stage-", dir=current_pkg.parent) as stage:
+                staged_pkg = Path(stage) / "ducky"
+                shutil.copytree(ducky_pkg, staged_pkg)
                 if backup_path.exists():
-                    shutil.copytree(backup_path, current_pkg)
                     shutil.rmtree(backup_path)
-                raise
+                os.replace(current_pkg, backup_path)
+                try:
+                    os.replace(staged_pkg, current_pkg)
+                except Exception:
+                    # No partial destination exists: a failed rename restores
+                    # the untouched original directory, including every file.
+                    os.replace(backup_path, current_pkg)
+                    raise
 
             result["ok"] = True
             result["message"] = f"Updated to v{result['version']}. Restart ducky to use the new version."
@@ -520,13 +455,20 @@ def queue_pending_update(result: dict[str, Any]) -> bool:
     replaced in place; ``apply_pending_update`` handles that safely on the
     next launch.
     """
-    if result.get("error") or not result.get("update_available") or not result.get("download_url"):
+    if __build_type__ != "student" or result.get("error") or not result.get("update_available"):
+        return False
+    version = result.get("latest_version", "")
+    build_id = result.get("latest_build_id", "")
+    if not _student_release_valid(version, build_id, result.get("download_url"), result.get("sha256")):
+        return False
+    if not _new_student_release(version, build_id):
         return False
     marker_path = _get_marker_path()
     marker_data = {
         "download_url": result["download_url"],
         "sha256": result.get("sha256", ""),
-        "version": result.get("latest_version", ""),
+        "version": version,
+        "build_id": build_id,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
     temp_path = marker_path.with_name(f".{marker_path.name}.tmp")
@@ -555,7 +497,7 @@ def auto_update_background(*, force: bool = False, on_result=None) -> None:
     from .config import load_config
 
     config = load_config()
-    if not config.get("auto_update_app", False):
+    if __build_type__ != "student" or not config.get("auto_update_app", False):
         if on_result:
             on_result({"disabled": True, "current_version": __version__})
         return
@@ -610,10 +552,14 @@ def apply_pending_update() -> dict[str, Any] | None:
     from .config import load_config
 
     config = load_config()
+    marker_path = _get_marker_path()
+    if __build_type__ != "student":
+        # Earlier full builds could queue a student archive. Never apply it.
+        marker_path.unlink(missing_ok=True)
+        return None
     if not config.get("auto_update_app", False):
         return None
 
-    marker_path = _get_marker_path()
     if not marker_path.is_file():
         return None
 
@@ -641,18 +587,19 @@ def apply_pending_update() -> dict[str, Any] | None:
         marker_path.unlink(missing_ok=True)
         return None
 
-    # Apply the update
+    # Older markers lacking an edition-bound build id, or stale offers,
+    # must not replace a newer install; the next startup checks the channel.
     download_url = marker_data.get("download_url", "")
     sha256_val = marker_data.get("sha256", "")
-
-    if not download_url:
-        try:
-            marker_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    version = marker_data.get("version", "")
+    build_id = marker_data.get("build_id", "")
+    if not _student_release_valid(version, build_id, download_url, sha256_val) or not _new_student_release(version, build_id):
+        marker_path.unlink(missing_ok=True)
         return None
 
-    result = download_and_install(download_url, sha256_val)
+    result = download_and_install(
+        download_url, sha256_val, expected_version=version, expected_build_id=build_id,
+    )
     try:
         marker_path.unlink(missing_ok=True)
     except OSError:
@@ -734,7 +681,11 @@ def startup_student_update() -> dict[str, Any]:
         return result
 
     try:
-        installed = download_and_install(check.get("download_url", ""), check.get("sha256", ""))
+        installed = download_and_install(
+            check.get("download_url", ""), check.get("sha256", ""),
+            expected_version=check.get("latest_version", ""),
+            expected_build_id=check.get("latest_build_id", ""),
+        )
         if installed.get("ok"):
             result.update(
                 {

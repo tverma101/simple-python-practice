@@ -26,7 +26,11 @@ That's it. Ducky opens the interactive menu where you can start lessons, run tes
 ## Auto-Update
 
 Ducky Student checks the Cloudflare R2 `latest.json` manifest on every launch
-and auto-updates in the background. No need to reinstall.
+and checks for student updates on launch. A newer artifact must match the
+student manifest's edition, version, build ID and SHA-256 before installation.
+The checksum is fetched from the same HTTPS distribution endpoint, not an
+independent signature. A failed or unavailable check leaves the current
+installation in place. A GitHub `--force-live` check is informational only.
 
 To enable auto-update (on by default):
 

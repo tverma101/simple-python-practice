@@ -14,8 +14,9 @@ Ducky is a **local-first Python coding tutor** with a terminal UI, test runner, 
 - Public URL: `https://pub-be8cbd81214d42469aa45b91d710100b.r2.dev` (custom domain)
 - R2 **bucket NAME** is `ducky` — the `pub-be8cbd…` host is the public custom domain, NOT the bucket name. Upload scripts use bucket `ducky`; never use the public hostname as the S3 bucket key or you get `NoSuchBucket`.
 - Students download from R2 with **no auth required**
-- GitHub is used for source code and auto-update version checks
-- R2 is the fallback when GitHub is unreachable
+- GitHub is used for source code and explicit diagnostic version checks only.
+- R2 is the student updater's only artifact channel. Full/teacher installations
+  update using their original package manager, never by installing the student ZIP.
 
 ### R2 Release Pipeline
 

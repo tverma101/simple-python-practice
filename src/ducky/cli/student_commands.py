@@ -270,6 +270,10 @@ def _handle_self_update(args) -> int:
         print(f"Error: {result['error']}")
         return 1
 
+    if result.get("notice"):
+        print(result["notice"])
+        return 0
+
     if not result["update_available"]:
         print(f"You're up to date (v{result['current_version']})")
         return 0
@@ -282,7 +286,11 @@ def _handle_self_update(args) -> int:
     if answer not in ("y", "yes"):
         return 0
 
-    install_result = download_and_install(result["download_url"], result.get("sha256", ""))
+    install_result = download_and_install(
+        result["download_url"], result.get("sha256", ""),
+        expected_version=result.get("latest_version", ""),
+        expected_build_id=result.get("latest_build_id", ""),
+    )
     if install_result["ok"]:
         print(install_result["message"])
         return 0
