@@ -73,10 +73,20 @@ def _get_github_repo() -> tuple[str, str]:
     return owner, repo
 
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Even an intermediate foreign hop is outside the authorized channel.
+        return None
+
+
+def _open_student_url(request: urllib.request.Request, *, timeout: int):
+    return urllib.request.build_opener(_RejectRedirects()).open(request, timeout=timeout)
+
+
 def _student_release_valid(version: Any, build_id: Any, url: Any, digest: Any) -> bool:
     """The student manifest must identify one immutable, checksummed artifact."""
     if not (
-        isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+        isinstance(version, str) and re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version)
         and isinstance(build_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id)
         and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest)
     ):
@@ -97,7 +107,7 @@ def _check_r2_latest() -> dict[str, Any] | None:
             R2_LATEST_JSON,
             headers={"Accept": "application/json", "User-Agent": "ducky-selfupdate"},
         )
-        with urllib.request.urlopen(req, timeout=10) as response:
+        with _open_student_url(req, timeout=10) as response:
             if response.geturl() != R2_LATEST_JSON:
                 return None
             headers = getattr(response, "headers", None)
@@ -296,7 +306,7 @@ def download_and_install(
                 download_url,
                 headers={"User-Agent": "ducky-selfupdate/0.1"},
             )
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with _open_student_url(req, timeout=60) as response:
                 if response.geturl() != download_url:
                     result["error"] = "Student update download redirected"
                     return result
@@ -382,19 +392,22 @@ def download_and_install(
             current_pkg = Path(__file__).parent  # src/ducky/
             backup_path = current_pkg.parent / "ducky.bak"
 
-            if backup_path.exists():
-                shutil.rmtree(backup_path)
-            shutil.copytree(current_pkg, backup_path)
-
-            shutil.rmtree(current_pkg)
-            try:
-                shutil.copytree(ducky_pkg, current_pkg)
-            except Exception:
-                # Auto-rollback: restore from backup
+            # Prepare the replacement on the installation filesystem before
+            # touching the current package. A partial copy or full disk here
+            # leaves the original intact. Only directory renames commit it.
+            with tempfile.TemporaryDirectory(prefix=".ducky-update-stage-", dir=current_pkg.parent) as stage:
+                staged_pkg = Path(stage) / "ducky"
+                shutil.copytree(ducky_pkg, staged_pkg)
                 if backup_path.exists():
-                    shutil.copytree(backup_path, current_pkg)
                     shutil.rmtree(backup_path)
-                raise
+                os.replace(current_pkg, backup_path)
+                try:
+                    os.replace(staged_pkg, current_pkg)
+                except Exception:
+                    # No partial destination exists: a failed rename restores
+                    # the untouched original directory, including every file.
+                    os.replace(backup_path, current_pkg)
+                    raise
 
             result["ok"] = True
             result["message"] = f"Updated to v{result['version']}. Restart ducky to use the new version."
