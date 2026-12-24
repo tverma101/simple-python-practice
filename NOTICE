@@ -33,7 +33,7 @@ redistributed here.
 
 ## 2. Vendored third-party code
 
-`static/vendor/cm/` contains a vendored build of **CodeMirror 6**, together with
+`src/ducky/static/vendor/cm/` contains a vendored build of **CodeMirror 6**, together with
 its Lezer parser packages (`@lezer/python`, `@lezer/common`, `@lezer/lr`,
 `@lezer/highlight`) and the `style-mod` and `w3c-keyname` dependencies. These are
 unmodified third-party ES modules, redistributed as source.
@@ -46,7 +46,7 @@ the authoritative terms, and they are MIT-licensed, copyright Marijn Haverbeke
 and others. Nothing in this repository modifies them.
 
 The bundles are served directly to the browser through an import map
-(`static/vendor/cm/importmap.json`); there is no npm dependency, no bundler and
+(`src/ducky/static/vendor/cm/importmap.json`); there is no npm dependency, no bundler and
 no build step for the editor.
 
 ## 3. Upstream projects

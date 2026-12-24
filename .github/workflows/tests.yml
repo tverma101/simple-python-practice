@@ -76,6 +76,11 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install --upgrade pip
+      # An editable checkout hides missing package data. Exercise the actual
+      # installed distribution before checking the source editor in Chrome.
+      - run: pip install ".[dev]"
+      - name: Verify installed practice pages and assets
+        run: python -m pytest -q tests/test_webapp.py::TestStaticAssets
       # No npm, no bundler, no Playwright: the editor is ES modules plus an
       # import map, and the page reports its own result back over HTTP. The
       # reason this job exists is that CodeMirror fails *silently* -- a bare
