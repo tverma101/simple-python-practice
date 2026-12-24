@@ -91,6 +91,27 @@ def _request(app: WebApp, method: str, path: str, **kwargs):
 
 
 class TestHostGuard:
+    def test_own_addresses_are_looked_up_once(self, monkeypatch):
+        """Each lookup took about 40 s on hosted macOS runners."""
+        import socket
+
+        from ducky import webapp
+
+        calls = []
+
+        def lookup(*args, **kwargs):
+            calls.append(args)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("203.0.113.7", 0))]
+
+        webapp._local_addresses.cache_clear()
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        try:
+            guards = [webapp.HostGuard() for _ in range(3)]
+        finally:
+            webapp._local_addresses.cache_clear()
+        assert len(calls) == 1
+        assert all(guard.check_host("203.0.113.7:8765") for guard in guards)
+
     def test_known_host_allowed(self, app):
         for host in ("127.0.0.1:8765", "localhost:8765", "[::1]:8765"):
             response = _request(app, "GET", "/", headers={"host": host})
